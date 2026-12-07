@@ -1,0 +1,1024 @@
+/* PolyMath-Bridge MVP — όλα τρέχουν στη συσκευή. Κανένα αίτημα δικτύου πέρα από τα αρχεία της εφαρμογής. */
+(function () {
+  "use strict";
+  const C = window.PMB_CONTENT;
+  const $app = document.getElementById("app");
+  const ICONS = ["🦊", "🐢", "🦉", "🐬", "🦁", "🐝", "🐸", "🦋", "🐘", "🐧", "🦒", "🐙"];
+  const SKILLS = [
+    { id: "count", el: "Αρίθμηση" },
+    { id: "pv", el: "Θεσιακή αξία" },
+    { id: "ops", el: "Πράξεις" },
+    { id: "fr", el: "Κλάσματα" }
+  ];
+
+  /* ---------- Αποθήκευση: μόνο IndexedDB στη συσκευή ---------- */
+  const DB = (function () {
+    let db = null; const mem = {};
+    function open() {
+      return new Promise(res => {
+        try {
+          const r = indexedDB.open("pmb", 1);
+          r.onupgradeneeded = () => { r.result.createObjectStore("kv"); };
+          r.onsuccess = () => { db = r.result; res(); };
+          r.onerror = () => res();
+        } catch (e) { res(); }
+      });
+    }
+    function tx(mode) { return db.transaction("kv", mode).objectStore("kv"); }
+    return {
+      open,
+      get(k) {
+        if (!db) return Promise.resolve(mem[k]);
+        return new Promise(res => { const r = tx("readonly").get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); });
+      },
+      set(k, v) {
+        if (!db) { mem[k] = v; return Promise.resolve(); }
+        return new Promise(res => { const r = tx("readwrite").put(v, k); r.onsuccess = r.onerror = () => res(); });
+      },
+      clear() {
+        if (!db) { Object.keys(mem).forEach(k => delete mem[k]); return Promise.resolve(); }
+        return new Promise(res => { const r = tx("readwrite").clear(); r.onsuccess = r.onerror = () => res(); });
+      }
+    };
+  })();
+
+  /* ---------- Βοηθητικά ---------- */
+  const h = (tag, attrs, ...kids) => {
+    const el = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "html") el.innerHTML = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
+    return el;
+  };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const shuffle = (arr, seed) => { // σταθερή ανακατωσιά, ίδια σειρά κάθε φορά
+    const a = arr.slice(); let s = seed || 7;
+    for (let i = a.length - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor(s / 233280 * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const fracEl = (a, b) => h("span", { class: "frac", "aria-label": a + " / " + b }, h("span", { class: "n" }, String(a)), h("span", { class: "d" }, String(b)));
+  const fracInline = (a, b) => `<span class="ifrac">${a}/${b}</span>`;
+
+  /* Ήχος: προσωρινά σύνθεση φωνής της συσκευής, μέχρι να μπουν οι ηχογραφήσεις της κοινότητας */
+  /* Φωνή: 1) ηχογράφηση της κοινότητας (αν υπάρχει στη συσκευή), 2) η καλύτερη φωνή της συσκευής */
+  const cleanSpeech = text => String(text).replace(/<[^>]+>/g, "").replace(/(\d+)\/(\d+)/g, "$1 / $2").replace(/\s+/g, " ").trim();
+  const recKey = (lang, text) => { const s = lang + "|" + cleanSpeech(text); let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return lang + ":" + (x >>> 0).toString(36); };
+  let REC = new Set(); let player = null;
+  function bestVoice(lang) {
+    try {
+      const want = C.languages[lang].speech.toLowerCase(), base = want.split("-")[0];
+      const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith(base));
+      return vs.find(v => v.lang.toLowerCase().replace("_", "-") === want && v.localService) || vs.find(v => v.localService) || vs[0] || null;
+    } catch (e) { return null; }
+  }
+  function ttsSay(text, lang) {
+    try {
+      if (!("speechSynthesis" in window)) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(cleanSpeech(text));
+      u.lang = C.languages[lang].speech; u.rate = 0.9;
+      const v = bestVoice(lang); if (v) u.voice = v;
+      speechSynthesis.speak(u);
+    } catch (e) { /* χωρίς ήχο */ }
+  }
+  async function say(text, lang) {
+    const k = recKey(lang, text);
+    if (REC.has(k)) {
+      try {
+        const blob = await DB.get("rec:" + k);
+        if (blob) {
+          try { speechSynthesis.cancel(); } catch (e) { }
+          if (player) { player.pause(); URL.revokeObjectURL(player.src); }
+          player = new Audio(URL.createObjectURL(blob)); await player.play(); return;
+        }
+      } catch (e) { /* συνεχίζει με φωνή συσκευής */ }
+    }
+    ttsSay(text, lang);
+  }
+  try { speechSynthesis.onvoiceschanged = () => { }; speechSynthesis.getVoices(); } catch (e) { }
+  let actx = null;
+  function tone(f, t0, dur, vol, type) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || "sine"; o.frequency.value = f;
+    g.gain.setValueAtTime(0, actx.currentTime + t0);
+    g.gain.linearRampToValueAtTime(vol, actx.currentTime + t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + t0 + dur);
+    o.connect(g); g.connect(actx.destination); o.start(actx.currentTime + t0); o.stop(actx.currentTime + t0 + dur + 0.05);
+  }
+  function beep(ok, big) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (ok) { tone(660, 0, 0.18, 0.08, "triangle"); tone(880, 0.09, 0.22, 0.08, "triangle"); if (big) tone(1320, 0.2, 0.35, 0.06, "triangle"); }
+      else tone(240, 0, 0.25, 0.06, "sine");
+    } catch (e) { }
+  }
+  const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+  function confetti(n) {
+    if (reduceMotion()) return;
+    const box = h("div", { class: "confetti", "aria-hidden": "true" });
+    const cols = ["#d9702a", "#1d3a66", "#8db4e0", "#f0a43a", "#2e7d32"];
+    for (let i = 0; i < (n || 36); i++) {
+      const s = h("i", { style: `left:${Math.random() * 100}%;background:${cols[i % cols.length]};--dx:${(Math.random() - 0.5) * 240}px;--r:${Math.random() * 720 - 360}deg;animation-delay:${Math.random() * 0.25}s` });
+      box.append(s);
+    }
+    document.body.append(box); setTimeout(() => box.remove(), 1800);
+  }
+  function celebrate(addStar) {
+    beep(true, true); confetti(); try { navigator.vibrate && navigator.vibrate(30); } catch (e) { }
+    if (addStar && S.profile) { S.profile.stars = (S.profile.stars || 0) + 1; const st = document.querySelector(".stars"); if (st) { st.lastChild.textContent = " " + S.profile.stars; st.setAttribute("aria-label", "Αστέρια " + S.profile.stars); st.classList.remove("bump"); void st.offsetWidth; st.classList.add("bump"); } }
+  }
+  const starsChip = () => h("span", { class: "stars", "aria-label": "Αστέρια " + ((S.profile && S.profile.stars) || 0) }, "⭐", " " + ((S.profile && S.profile.stars) || 0));
+  const speakBtn = (text, lang, label) => h("button", { class: "icon-btn", "aria-label": label || "Άκουσε", onclick: () => say(text, lang) }, "🔊");
+
+  /* ---------- Οδηγός-χαρακτήρας «Μπρι» (πρωτότυπος, SVG) ---------- */
+  function guide(mood, size) {
+    size = size || 64; mood = mood || "happy";
+    const wrap = h("span", { class: "guide " + mood, "aria-hidden": "true" });
+    const mouth = mood === "think" ? '<circle cx="50" cy="66" r="4" fill="#1d3a66"/>'
+      : '<path d="M38 62 Q50 ' + (mood === "cheer" ? 78 : 72) + ' 62 62" stroke="#1d3a66" stroke-width="4" fill="' + (mood === "cheer" ? "#1d3a66" : "none") + '" stroke-linecap="round"/>';
+    const arms = mood === "cheer"
+      ? '<path d="M18 52 L6 30" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/><path d="M82 52 L94 30" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/><text x="78" y="18" font-size="16">✨</text>'
+      : '<path d="M18 60 L8 70" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/><path d="M82 60 L92 70" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/>';
+    wrap.innerHTML = `<svg viewBox="0 0 100 100" width="${size}" height="${size}">${arms}
+      <path d="M14 86 Q14 22 50 22 Q86 22 86 86 Z" fill="#e8892f" stroke="#d9702a" stroke-width="3"/>
+      <path d="M26 86 Q26 54 50 54 Q74 54 74 86" fill="#fff1e4"/>
+      <path d="M30 38 Q38 32 46 38" stroke="#1d3a66" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M54 38 Q62 32 70 38" stroke="#1d3a66" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <circle cx="38" cy="46" r="7" fill="#fff"/><circle cx="62" cy="46" r="7" fill="#fff"/>
+      <circle cx="${mood === "think" ? 36 : 39}" cy="${mood === "think" ? 44 : 47}" r="3.5" fill="#1d3a66"/><circle cx="${mood === "think" ? 60 : 63}" cy="${mood === "think" ? 44 : 47}" r="3.5" fill="#1d3a66"/>
+      ${mouth}<circle cx="28" cy="58" r="4" fill="#f4a3a3" opacity=".7"/><circle cx="72" cy="58" r="4" fill="#f4a3a3" opacity=".7"/></svg>`;
+    return wrap;
+  }
+  // Φύλλο ανατροφοδότησης στο κάτω μέρος (άμεσο, με ήχο και χαρακτήρα)
+  function closeSheet() { document.querySelectorAll(".sheet").forEach(s => s.remove()); }
+  function sheet(ok, extra, onGo) {
+    closeSheet();
+    const lang = S.lang || "el", U = C.ui[lang] || C.ui.el;
+    const go = h("button", { class: "go", "aria-label": ok ? "Συνέχεια" : "Εντάξει", onclick: () => { closeSheet(); onGo && onGo(); } }, ok ? "▶️" : "👌");
+    const box = h("div", { class: "sheet " + (ok ? "ok" : "bad"), role: "status", dir: "ltr" },
+      h("div", { class: "wrap", dir: "ltr" }, guide(ok ? "cheer" : "think", 72),
+        h("div", { class: "msg" }, h("b", { lang: "el", dir: "ltr" }, ok ? C.ui.el.bravo : C.ui.el.again), lang !== "el" ? h("span", { lang, dir: "rtl" }, ok ? U.bravo : U.again) : null, extra || null),
+        go));
+    document.body.append(box);
+    setTimeout(() => { try { go.focus(); } catch (e) { } }, 50);
+    if (lang !== "el") setTimeout(() => say(ok ? U.bravo : U.again, lang), 250);
+  }
+  // Δίγλωσσο μήνυμα: μεγάλο στη μητρική γλώσσα, μικρό στα ελληνικά, και το λέει δυνατά
+  function bi(key, speak) {
+    const lang = S.lang || "el", U = C.ui[lang] || C.ui.el;
+    if (speak !== false) setTimeout(() => say(U[key], lang), 300);
+    if (lang === "el") return h("p", { lang: "el", style: "font-size:22px;font-weight:700;margin:6px 0" }, C.ui.el[key]);
+    return h("div", { style: "margin:6px 0" },
+      h("p", { lang, dir: "rtl", style: "font-size:24px;font-weight:700;margin:0" }, U[key]),
+      h("p", { class: "muted", lang: "el", dir: "ltr", style: "margin:2px 0 0" }, C.ui.el[key]));
+  }
+  const STICKERS = ["🦄", "🚀", "🌈", "🐳", "🦕", "🎈", "🍉", "🌟", "🐼", "🏰", "🎨", "⚽", "🦜", "🍦", "🌻", "🛸", "🐞", "🎻", "🏝️", "🦩", "🧩", "🌙", "🚂", "🏆"];
+  const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  function markDay() {
+    const p = S.profile; p.days = p.days || []; const d = today(); if (!p.days.includes(d)) p.days.push(d);
+    p.goal = p.goal && p.goal.d === d ? p.goal : { d, n: 0 }; p.goal.n++;
+  }
+  const GOAL = 5;
+  function goalRing() {
+    const p = S.profile, n = p.goal && p.goal.d === today() ? Math.min(p.goal.n, GOAL) : 0, done = n >= GOAL;
+    const r = 26, c = 2 * Math.PI * r, wrap = h("span", { role: "img", "aria-label": "Σημερινός στόχος " + n + " από " + GOAL });
+    wrap.innerHTML = `<svg width="72" height="72" viewBox="0 0 72 72"><circle cx="36" cy="36" r="${r}" fill="none" stroke="#e3e8f2" stroke-width="8"/>
+      <circle cx="36" cy="36" r="${r}" fill="none" stroke="${done ? "#2e7d32" : "#d9702a"}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - n / GOAL)}" transform="rotate(-90 36 36)"/>
+      <text x="36" y="42" text-anchor="middle" font-size="${done ? 22 : 17}" font-weight="700" fill="#1b2740" style="direction:ltr">${done ? "✓" : n + "/" + GOAL}</text></svg>`;
+    return wrap;
+  }
+  const daysChip = () => h("span", { class: "days", "aria-label": "Ημέρες μάθησης " + ((S.profile && S.profile.days || []).length) }, "🌱 ", String((S.profile && S.profile.days || []).length));
+
+  /* ---------- Σχήματα (SVG) ---------- */
+  const FILL = "#e8892f", EMPTY = "#fff", STROKE = "#55607a";
+  function shapeSVG(kind, a, b, size) {
+    size = size || 150;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", a + " / " + b);
+    if (kind === "circle") {
+      svg.setAttribute("viewBox", "0 0 120 120"); svg.setAttribute("width", size); svg.setAttribute("height", size);
+      const cx = 60, cy = 60, r = 54;
+      if (b === 1) {
+        const c = document.createElementNS(ns, "circle");
+        c.setAttribute("cx", cx); c.setAttribute("cy", cy); c.setAttribute("r", r);
+        c.setAttribute("fill", a ? FILL : EMPTY); c.setAttribute("stroke", STROKE); c.setAttribute("stroke-width", 2); svg.append(c);
+      }
+      for (let i = 0; i < b && b > 1; i++) {
+        const t0 = (i / b) * 2 * Math.PI - Math.PI / 2, t1 = ((i + 1) / b) * 2 * Math.PI - Math.PI / 2;
+        const p = document.createElementNS(ns, "path");
+        const large = (t1 - t0) > Math.PI ? 1 : 0;
+        p.setAttribute("d", `M${cx},${cy} L${cx + r * Math.cos(t0)},${cy + r * Math.sin(t0)} A${r},${r} 0 ${large} 1 ${cx + r * Math.cos(t1)},${cy + r * Math.sin(t1)} Z`);
+        p.setAttribute("fill", i < a ? FILL : EMPTY); p.setAttribute("stroke", STROKE); p.setAttribute("stroke-width", 2);
+        svg.append(p);
+      }
+    } else {
+      const rows = b === 8 || b === 6 ? 2 : 1, cols = b / rows, cw = 34, ch = 34;
+      const W = cols * cw + 4, H = rows * ch + 4;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", Math.min(size * 1.4, W * 1.6)); svg.setAttribute("height", Math.min(size * 1.4, W * 1.6) * H / W);
+      let k = 0;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const rc = document.createElementNS(ns, "rect");
+        rc.setAttribute("x", 2 + c * cw); rc.setAttribute("y", 2 + r * ch); rc.setAttribute("width", cw); rc.setAttribute("height", ch);
+        rc.setAttribute("fill", k < a ? "#8d5a3b" : "#f3e7dc"); rc.setAttribute("stroke", "#4a2f1f"); rc.setAttribute("stroke-width", 2);
+        svg.append(rc); k++;
+      }
+    }
+    return svg;
+  }
+
+  /* ---------- Κατάσταση ---------- */
+  let S = { lang: null, icon: null, profile: null };
+  const newProfile = (icon, lang) => ({ icon, lang, diag: null, path: { stage: 1, idx: 0, recent: [], done: false, answered: 0, correct: 0 }, words: [], updated: Date.now() });
+  async function saveProfile() { S.profile.updated = Date.now(); await DB.set("p:" + S.icon, S.profile); }
+  async function allProfiles() { const out = []; for (const ic of ICONS) { const p = await DB.get("p:" + ic); if (p) out.push(p); } return out; }
+
+  function screen(...kids) { closeSheet(); $app.replaceChildren(...kids.filter(k => k != null && k !== false)); window.scrollTo(0, 0); }
+  function topBar(back, extra) {
+    return h("div", { class: "top" },
+      back ? h("button", { class: "icon-btn", "aria-label": "Πίσω", onclick: back }, "⬅️") : h("span"),
+      extra || h("span"));
+  }
+  function setDir(lang) { document.documentElement.dir = lang ? C.languages[lang].dir : "ltr"; document.documentElement.lang = lang || "el"; }
+
+  /* ---------- 1. Έναρξη: γλώσσα ---------- */
+  function langScreen() {
+    setDir(null);
+    const teacher = h("button", { class: "small-btn", "aria-label": "Εκπαιδευτικός", onclick: pinScreen }, "🔒 Εκπαιδευτικός");
+    screen(
+      topBar(null, teacher),
+      h("img", { class: "hero", src: "logo.jpg", alt: "PolyMath-Bridge" }),
+      h("div", { class: "grid" },
+        ...["ar", "fa", "el"].map(code => {
+          const L = C.languages[code];
+          return h("div", { class: "row card", style: "justify-content:space-between" },
+            speakBtn(L.greet, code, "Άκουσε " + L.name),
+            h("button", { class: "big", style: "flex:1", lang: code, dir: L.dir, onclick: () => { S.lang = code; say(L.greet, code); iconScreen(); } },
+              h("span", null, L.greet), h("span", { class: "lbl" }, L.name)));
+        })),
+      h("p", { class: "muted center" }, "Πάτα 🔊 για να ακούσεις κάθε γλώσσα.")
+    );
+  }
+
+  /* ---------- Εικονίδιο ---------- */
+  async function iconScreen() {
+    setDir(S.lang);
+    const existing = await allProfiles();
+    const used = new Set(existing.map(p => p.icon));
+    screen(
+      topBar(langScreen),
+      h("div", { class: "grid g4" }, ...ICONS.map(ic =>
+        h("button", { class: "big" + (used.has(ic) ? " sel" : ""), "aria-label": "Εικονίδιο " + ic, onclick: () => pickIcon(ic) }, h("span", { class: "emoji" }, ic))))
+    );
+  }
+  async function pickIcon(ic) {
+    S.icon = ic;
+    S.profile = (await DB.get("p:" + ic)) || newProfile(ic, S.lang);
+    S.profile.lang = S.lang; await saveProfile();
+    S.profile.diag ? menuScreen() : diagStart();
+  }
+
+  /* ---------- Μενού παιδιού ---------- */
+  function menuScreen() {
+    setDir(S.lang);
+    const p = S.profile.path;
+    screen(
+      topBar(iconScreen, h("div", { class: "row" }, daysChip(), starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, S.icon))),
+      h("div", { class: "row", style: "justify-content:center;flex-wrap:nowrap" }, guide("happy", 70), bridgeMap(p.done ? 4 : p.stage), goalRing()),
+      h("div", { class: "grid g2" },
+        h("button", { class: "big", "aria-label": "Συνέχεια", onclick: pathScreen }, h("span", { class: "emoji" }, p.done ? "🏆" : "▶️"), stageDots(p.stage)),
+        h("button", { class: "big fun", "aria-label": "Φτιάξε το κλάσμα", onclick: buildScreen }, h("span", { class: "emoji" }, "🍕"), h("span", { class: "lbl", style: "direction:ltr" }, "½ · ¾")),
+        h("button", { class: "big", "aria-label": "Τετράδιο λέξεων", onclick: wordsScreen }, h("span", { class: "emoji" }, "📒"), h("span", { class: "lbl" }, String(S.profile.words.length))),
+        h("button", { class: "big", "aria-label": "Άκου και βρες", onclick: listenScreen }, h("span", { class: "emoji" }, "🎧"), h("span", { class: "lbl" }, "👂 → 📒")),
+        h("button", { class: "big", "aria-label": "Γέφυρα επικοινωνίας", onclick: () => talkScreen("child") }, h("span", { class: "emoji" }, "💬"), h("span", { class: "lbl" }, "ΕΛ ⇄ " + (S.lang === "el" ? "ΕΛ" : S.lang.toUpperCase()))),
+        h("button", { class: "big", "aria-label": "Για την οικογένεια", onclick: familyScreen }, h("span", { class: "emoji" }, "👪"), h("span", { class: "lbl" }, "🏠 💬")),
+        h("button", { class: "big", "aria-label": "Αυτοκόλλητα", onclick: albumScreen }, h("span", { class: "emoji" }, "🏅"), h("span", { class: "lbl", style: "direction:ltr;unicode-bidi:isolate" }, String((S.profile.stickers || []).length) + " / " + STICKERS.length)),
+        h("button", { class: "big", "aria-label": "Διαβατήριο μάθησης", onclick: passportScreen }, h("span", { class: "emoji" }, "🎫")),
+        h("button", { class: "big", "aria-label": "Ξανά το διαγνωστικό", onclick: diagStart }, h("span", { class: "emoji" }, "🧩"))
+      )
+    );
+  }
+  // Χάρτης-γέφυρα: 3 στάδια = 3 κομμάτια της γέφυρας που «χτίζονται»
+  function bridgeMap(stage) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 320 90"); svg.setAttribute("width", "320"); svg.setAttribute("class", "bridge-map");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Στάδιο " + Math.min(stage, 3) + " από 3");
+    const seg = (x1, x2, on) => `<path d="M${x1} 70 L${x2} 70" stroke="${on ? "#d9702a" : "#d6dce8"}" stroke-width="10" stroke-linecap="round"/>`;
+    const tower = (x, on) => `<path d="M${x} 70 L${x} 18" stroke="${on ? "#d9702a" : "#d6dce8"}" stroke-width="7" stroke-linecap="round"/>`;
+    const cable = (x1, x2, on) => `<path d="M${x1} 20 Q${(x1 + x2) / 2} 62 ${x2} 20" fill="none" stroke="${on ? "#8db4e0" : "#e3e8f2"}" stroke-width="4"/>`;
+    svg.innerHTML = cable(20, 120, stage >= 2) + cable(120, 220, stage >= 3) + cable(220, 300, stage >= 4) +
+      seg(20, 120, stage >= 2) + seg(120, 220, stage >= 3) + seg(220, 300, stage >= 4) +
+      tower(20, true) + tower(120, stage >= 2) + tower(220, stage >= 3) +
+      `<text x="8" y="88" font-size="13" fill="#55607a">🏠</text><text x="292" y="88" font-size="13">🏫</text>` +
+      `<circle cx="${[20, 70, 170, 260, 300][Math.min(stage, 4)]}" cy="58" r="9" fill="#1d3a66"/>`;
+    return svg;
+  }
+  const stageDots = st => h("span", { class: "stage-dots", "aria-label": "Στάδιο " + st }, ...[1, 2, 3].map(i => h("b", { class: i <= st ? "on" : "" })));
+
+  /* ---------- 2. Διαγνωστικό: σταθεροί κανόνες, χωρίς κείμενο ---------- */
+  // 3 ερωτήσεις ανά δεξιότητα (12 συνολικά). Ξεκινά στο επίπεδο 2. Σωστό: +1, λάθος: −1 (όρια 1–3).
+  // Επίπεδο δεξιότητας = το υψηλότερο επίπεδο που απαντήθηκε σωστά (0 αν κανένα).
+  const DIAG_BANK = {
+    count: { 1: [4, 5, 3], 2: [8, 7, 9], 3: [14, 16, 12] },
+    pv: { 1: [13, 17, 15], 2: [34, 46, 28], 3: [72, 85, 63] },
+    ops: { 1: [[2, "+", 3], [4, "+", 1], [3, "+", 3]], 2: [[9, "−", 4], [8, "−", 3], [7, "−", 5]], 3: [[3, "×", 4], [2, "×", 5], [4, "×", 2]] },
+    fr: { 1: [[1, 2], [1, 2], [1, 4]], 2: [[3, 4], [1, 3], [2, 4]], 3: [[5, 8], [3, 8], [2, 3]] }
+  };
+  let D = null;
+  function diagStart() {
+    D = { skill: 0, step: 0, level: 2, used: { 1: 0, 2: 0, 3: 0 }, best: 0, result: {} };
+    diagQuestion();
+  }
+  function diagItem(skill, level, k) {
+    const v = DIAG_BANK[skill][level][k % 3];
+    if (skill === "count") {
+      const n = v, cols = n > 10 ? 5 : 4;
+      const box = h("div", { class: "dots", style: `grid-template-columns:repeat(${cols},36px)`, role: "img", "aria-label": n + " κουκκίδες" },
+        ...Array.from({ length: n }, () => h("span", { style: "width:30px;height:30px;border-radius:50%;background:#1f6f5c;display:block" })));
+      return { visual: box, answer: n, options: [n, n + 1, n - 1].map(String) };
+    }
+    if (skill === "pv") {
+      const t = Math.floor(v / 10), o = v % 10;
+      const vis = h("div", { class: "row", role: "img", "aria-label": t + " δεκάδες και " + o + " μονάδες", style: "justify-content:center;align-items:flex-end" },
+        ...Array.from({ length: t }, () => h("span", { style: "width:14px;height:120px;background:#3b6fb6;border:2px solid #1b3c6b;display:block" })),
+        h("span", { style: "width:16px" }),
+        h("div", { style: "display:grid;grid-template-columns:repeat(3,14px);gap:4px" }, ...Array.from({ length: o }, () => h("span", { style: "width:14px;height:14px;background:#f0a43a;border:2px solid #8a5a10;display:block" }))));
+      const swap = o * 10 + t;
+      const opts = [v, swap !== v && swap > 0 ? swap : v + 10, v + 10 === swap ? v - 10 : v + 10];
+      return { visual: vis, answer: v, options: [...new Set(opts)].map(String) };
+    }
+    if (skill === "ops") {
+      const [x, op, y] = v; const ans = op === "+" ? x + y : op === "−" ? x - y : x * y;
+      const vis = h("div", { class: "story center", style: "font-size:44px;direction:ltr" }, `${x} ${op} ${y} = ?`);
+      const opts = [ans, ans + 1, op === "×" ? x + y : Math.max(0, ans - 1)];
+      return { visual: vis, answer: ans, options: [...new Set(opts)].map(String) };
+    }
+    const [a, b] = v;
+    const opts = [[a, b], [b - a === a ? a + 1 : b - a, b], [a, b * 2 <= 8 ? b * 2 : b - 1]];
+    return { visual: shapeSVG("circle", a, b, 160), answer: a + "/" + b, options: opts.map(o => o.join("/")), frac: true };
+  }
+  function diagQuestion() {
+    setDir(S.lang);
+    const sk = SKILLS[D.skill].id;
+    const item = diagItem(sk, D.level, D.used[D.level]++);
+    const total = SKILLS.length * 3, done = D.skill * 3 + D.step;
+    const opts = shuffle(item.options, D.skill * 10 + D.step + D.level);
+    let answered = false;
+    screen(
+      topBar(menuOrLang, h("span", { class: "emoji", "aria-hidden": "true" }, "🧩")),
+      h("div", { class: "progress", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": done }, h("i", { style: `width:${(done / total) * 100}%` })),
+      h("div", { class: "card" },
+        h("div", { class: "pic" }, item.visual),
+        h("div", { class: "grid g3" }, ...opts.map(o => {
+          const btn = h("button", { class: "opt", onclick: () => {
+            if (answered) return; answered = true;
+            const ok = String(o) === String(item.answer);
+            btn.classList.add(ok ? "ok" : "bad"); beep(ok);
+            setTimeout(() => diagNext(ok), 700);
+          } }, item.frac ? fracEl(...o.split("/")) : h("span", { style: "direction:ltr" }, o));
+          return btn;
+        })))
+    );
+  }
+  function diagNext(ok) {
+    if (ok) D.best = Math.max(D.best, D.level);
+    D.level = Math.min(3, Math.max(1, D.level + (ok ? 1 : -1)));
+    D.step++;
+    if (D.step >= 3) {
+      D.result[SKILLS[D.skill].id] = D.best;
+      D.skill++; D.step = 0; D.level = 2; D.used = { 1: 0, 2: 0, 3: 0 }; D.best = 0;
+      if (D.skill >= SKILLS.length) return diagEnd();
+    }
+    diagQuestion();
+  }
+  async function diagEnd() {
+    S.profile.diag = Object.assign({ date: new Date().toISOString().slice(0, 10) }, D.result);
+    await saveProfile();
+    screen(topBar(null), h("div", { class: "card center" }, h("div", { class: "emoji", style: "font-size:80px" }, "⭐"),
+      h("button", { class: "big", style: "margin:16px auto;max-width:240px", "aria-label": "Συνέχεια", onclick: menuScreen }, "▶️")));
+  }
+  function menuOrLang() { S.profile && S.profile.diag ? menuScreen() : iconScreen(); }
+
+  /* ---------- 3. Μαθησιακή διαδρομή σε 3 στάδια ---------- */
+  function fill(tpl, pr, lang) {
+    const O = C.objects[pr.obj];
+    const f = fracInline(pr.a, pr.b), f1 = fracInline(pr.a, pr.b), f2 = pr.c ? fracInline(pr.c, pr.d) : "";
+    return tpl
+      .replace("{Obj}", O.el.nom).replace("{acc}", O.el.acc).replace("{gen}", O.el.gen)
+      .replace("{obj}", lang === "ar" || lang === "fa" ? esc(O[lang]) : O.el.nom)
+      .replace("{f}", f).replace("{f1}", f1).replace("{f2}", f2)
+      .replace("{a}", `<span class="ifrac">${pr.a}</span>`).replace("{b}", `<span class="ifrac">${pr.b}</span>`);
+  }
+  function problemOptions(pr) {
+    const kind = C.objects[pr.obj].shape;
+    if (pr.type === "compare") {
+      const v1 = pr.a / pr.b, v2 = pr.c / pr.d;
+      const ans = Math.abs(v1 - v2) < 1e-9 ? "eq" : v1 > v2 ? "1" : "2";
+      return { ans, list: [{ k: "1", f: [pr.a, pr.b] }, { k: "2", f: [pr.c, pr.d] }, { k: "eq" }], kind };
+    }
+    const cand = [[pr.a, pr.b], [pr.b - pr.a, pr.b], [pr.a + 1 <= pr.b ? pr.a + 1 : pr.a - 1, pr.b], [pr.a, pr.b * 2 <= 8 ? pr.b * 2 : pr.b + 1]];
+    const seen = new Set(), list = [];
+    for (const c of cand) { const key = c.join("/"); if (c[0] > 0 && !seen.has(key) && list.length < 3) { seen.add(key); list.push({ k: key, f: c }); } }
+    return { ans: pr.a + "/" + pr.b, list, kind };
+  }
+  function pathScreen() {
+    const P = S.profile.path;
+    if (P.done) return doneScreen();
+    const pr = C.problems[P.idx % C.problems.length];
+    const T = C.templates[pr.type];
+    const stage = P.stage, lang = S.lang;
+    const mother = lang === "el" ? null : lang;
+    setDir(stage === 1 && mother ? lang : null);
+    const O = C.objects[pr.obj];
+    const optsData = problemOptions(pr);
+    const opts = shuffle(optsData.list, P.idx * 3 + stage);
+    let first = true, solved = false;
+
+    // Εικόνα προβλήματος
+    let pic = null;
+    if (pr.type === "identify") pic = h("div", { class: "pic" }, shapeSVG(O.shape, pr.a, pr.b, 170));
+    if (pr.type === "compare" && stage < 3) pic = h("div", { class: "pic" }, shapeSVG(O.shape, pr.a, pr.b, 120), shapeSVG(O.shape, pr.c, pr.d, 120));
+
+    // Κείμενο ανά στάδιο
+    let textBlock;
+    if (stage === 1 && mother) {
+      const story = fill(T[mother], pr, mother);
+      textBlock = h("div", null,
+        h("div", { class: "row" }, speakBtn(story, mother)), h("p", { class: "story", lang: mother, dir: "rtl", html: story }),
+        h("div", { class: "row", dir: "ltr", lang: "el" }, ...termsFor(pr).slice(0, 3).map(tid => h("button", { class: "chip", onclick: () => say(C.terms[tid].el, "el") }, "🔊 ", C.terms[tid].el))));
+      setTimeout(() => say(story, mother), 300);
+    } else {
+      const el = fill(stage === 3 ? T.s3 : T.s2, pr, "el");
+      const help = mother ? fill(T[mother], pr, mother) : null;
+      const helpBox = h("p", { class: "story", lang: mother || "el", dir: mother ? "rtl" : "ltr", hidden: true, html: help || "" });
+      textBlock = h("div", { lang: "el", dir: "ltr" },
+        h("div", { class: "row" }, speakBtn(el, "el", "Διάβασέ μου"),
+          stage === 2 && mother ? h("button", { class: "icon-btn", "aria-label": "Βοήθεια στη μητρική γλώσσα", onclick: () => { helpBox.hidden = false; say(help, mother); } }, "❓") : null,
+        ), h("p", { class: "story", html: el }),
+        helpBox);
+    }
+
+    const grid = h("div", { class: "grid g3", dir: "ltr" });
+    for (const o of opts) {
+      let face;
+      if (o.k === "eq") face = h("span", { style: "font-size:34px" }, "=");
+      else if (pr.type === "shade" && stage < 3) face = shapeSVG(optsData.kind, o.f[0], o.f[1], 90);
+      else if (pr.type === "shade") face = h("span", { class: "row", style: "flex-direction:column;gap:4px" }, shapeSVG(optsData.kind, o.f[0], o.f[1], 70));
+      else face = fracEl(o.f[0], o.f[1]);
+      const btn = h("button", { class: "opt", "aria-label": o.k === "eq" ? C.ui[lang].equal : o.f.join(" / "), onclick: async () => {
+        if (solved) return;
+        const ok = o.k === optsData.ans;
+        btn.classList.remove("bad"); void btn.offsetWidth; btn.classList.add(ok ? "ok" : "bad"); beep(ok);
+        const wasFirst = first;
+        if (ok && first) celebrate(true);
+        if (first) { first = false; const before = S.profile.words.length; recordAnswer(ok, pr); markDay(); lessonCount(ok, S.profile.words.slice(before)); await saveProfile(); }
+        if (ok) {
+          solved = true;
+          const learned = termsFor(pr).slice(0, 2).map(tid => C.terms[tid]).filter(Boolean);
+          sheet(true, h("div", { class: "row", style: "margin-top:6px" }, ...learned.map(tm => h("button", { class: "chip", lang: "el", onclick: () => say(tm.el, "el") }, "🔊 ", tm.el))), nextProblem);
+        } else sheet(false, wasFirst && stage > 1 && mother ? h("span", { style: "display:block;font-size:15px", lang: "el" }, "❓ → " + C.languages[mother].name) : null, null);
+      } }, face);
+      grid.append(btn);
+    }
+
+    const total = C.problems.length;
+    screen(
+      topBar(() => { closeSheet(); menuScreen(); }, h("div", { class: "row" }, starsChip(), stageDots(stage))),
+      h("div", { class: "row", style: "margin:2px 0 12px;flex-wrap:nowrap" }, guide("happy", 52),
+        h("div", { class: "lesson", role: "progressbar", "aria-label": "Μάθημα", "aria-valuemin": 0, "aria-valuemax": LESSON, "aria-valuenow": (S.lesson && S.lesson.n) || 0 }, h("i", { style: `width:${(((S.lesson && S.lesson.n) || 0) / LESSON) * 100}%` })),
+        h("span", { class: "muted", style: "direction:ltr" }, ((S.lesson && S.lesson.n) || 0) + " / " + LESSON)),
+      h("div", { class: "card" }, textBlock, pic, grid)
+    );
+  }
+  function termsFor(pr) {
+    const t = C.templates[pr.type].terms.slice();
+    const b = pr.b; if (b === 2) t.unshift("miso"); if (b === 3) t.unshift("trito"); if (b === 4) t.unshift("tetarto");
+    return t;
+  }
+  function recordAnswer(ok, pr) {
+    const P = S.profile.path;
+    P.answered++; if (ok) P.correct++;
+    P.recent.push(ok); if (P.recent.length > 4) P.recent.shift();
+    if (ok) for (const tid of termsFor(pr)) if (!S.profile.words.includes(tid)) S.profile.words.push(tid);
+  }
+  /* Μάθημα = 5 προβλήματα, μετά σύνοψη και αυτοκόλλητο */
+  const LESSON = 5;
+  function lessonCount(ok, newWords) {
+    S.lesson = S.lesson || { n: 0, ok: 0, words: [], stars: 0 };
+    S.lesson.n++; if (ok) { S.lesson.ok++; S.lesson.stars++; }
+    for (const w of newWords) if (!S.lesson.words.includes(w)) S.lesson.words.push(w);
+  }
+  async function nextProblem() {
+    const P = S.profile.path;
+    P.idx++;
+    let next = pathScreen;
+    // Κανόνας προόδου: 3 σωστές στις 4 τελευταίες (με την πρώτη προσπάθεια) → επόμενο στάδιο
+    if (P.recent.length >= 4 && P.recent.filter(Boolean).length >= 3) {
+      if (P.stage < 3) { P.stage++; P.recent = []; next = stageUpScreen; }
+      else { P.done = true; next = doneScreen; }
+    } else if (P.recent.length >= 4 && P.recent.filter(Boolean).length <= 1 && P.stage > 1) {
+      // Κανόνας επιστροφής: 1 ή καμία σωστή στις 4 → ένα στάδιο πίσω, για στήριξη (όχι τιμωρία)
+      P.stage--; P.recent = []; next = stageBackScreen;
+    }
+    await saveProfile();
+    if (S.lesson && S.lesson.n >= LESSON) return lessonSummary(next);
+    next();
+  }
+  async function lessonSummary(next) {
+    next = next || pathScreen;
+    setDir(null);
+    const L = S.lesson; S.lesson = null;
+    const p = S.profile; p.stickers = p.stickers || [];
+    const st = STICKERS[p.stickers.length % STICKERS.length];
+    if (p.stickers.length < STICKERS.length) p.stickers.push(st);
+    await saveProfile();
+    screen(topBar(menuScreen, h("div", { class: "row" }, daysChip(), starsChip())),
+      h("div", { class: "card center summary" },
+        guide("cheer", 96), bi("lessonDone"),
+        h("div", { class: "grid g3", style: "margin:10px 0" },
+          h("div", { class: "stat" }, h("b", null, "⭐ " + L.stars), h("span", { class: "muted" }, "αστέρια")),
+          h("div", { class: "stat" }, h("b", { style: "direction:ltr" }, L.ok + " / " + L.n), h("span", { class: "muted" }, "σωστά")),
+          h("div", { class: "stat" }, h("b", null, "📒 " + L.words.length), h("span", { class: "muted" }, "νέες λέξεις"))),
+        L.words.length ? h("div", { class: "row", style: "justify-content:center" }, ...L.words.map(id => C.terms[id]).filter(Boolean).slice(0, 6).map(tm => h("button", { class: "chip", lang: "el", onclick: () => say(tm.el, "el") }, "🔊 ", tm.el))) : null,
+        bi("newSticker", false),
+        h("span", { class: "sticker-new", role: "img", "aria-label": "Αυτοκόλλητο " + st }, st),
+        h("div", { class: "row", style: "justify-content:center;margin-top:12px" },
+          h("button", { class: "big", style: "min-width:140px", "aria-label": "Αυτοκόλλητα", onclick: albumScreen }, "🏅"),
+          h("button", { class: "big", style: "min-width:140px", "aria-label": "Συνέχεια", onclick: next }, "▶️"))));
+    setTimeout(() => celebrate(false), 200);
+  }
+  function albumScreen() {
+    setDir(null);
+    const got = S.profile.stickers || [];
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "🏅"))),
+      h("div", { class: "card" },
+        h("div", { class: "row", style: "justify-content:center;margin-bottom:10px" }, guide(got.length ? "cheer" : "happy", 64), h("strong", { style: "font-size:24px;direction:ltr" }, got.length + " / " + STICKERS.length)),
+        h("div", { class: "album" }, ...STICKERS.map(s => got.includes(s) ? h("div", { role: "img", "aria-label": "Αυτοκόλλητο " + s }, s) : h("div", { class: "locked", "aria-label": "Κλειδωμένο" }, "?"))),
+        h("p", { class: "muted center", style: "margin-top:12px" }, "Κάθε μάθημα 5 προβλημάτων = 1 αυτοκόλλητο")));
+  }
+  function stageUpScreen() {
+    setDir(S.lang);
+    const map = bridgeMap(S.profile.path.stage); map.classList.add("draw");
+    map.querySelectorAll("path").forEach(pp => pp.classList.add("br"));
+    screen(topBar(menuScreen, starsChip()), h("div", { class: "card center" }, h("div", { class: "emoji", style: "font-size:80px" }, "🎉"), map, stageDots(S.profile.path.stage),
+      h("button", { class: "big", style: "margin:16px auto;max-width:240px", "aria-label": "Συνέχεια", onclick: pathScreen }, "▶️")));
+    setTimeout(() => celebrate(false), 150);
+  }
+  function stageBackScreen() {
+    setDir(S.lang);
+    screen(topBar(menuScreen, starsChip()), h("div", { class: "card center" }, h("div", { class: "emoji", style: "font-size:80px" }, "💪"), bridgeMap(S.profile.path.stage), stageDots(S.profile.path.stage),
+      bi("back"),
+      h("button", { class: "big", style: "margin:16px auto;max-width:240px", "aria-label": "Συνέχεια", onclick: pathScreen }, "▶️")));
+  }
+  function doneScreen() {
+    setDir(S.lang);
+    setTimeout(() => celebrate(false), 150);
+    screen(topBar(menuScreen, starsChip()), h("div", { class: "card center" }, h("div", { class: "emoji", style: "font-size:80px" }, "🏆"), bridgeMap(4),
+      h("div", { class: "row", style: "justify-content:center" },
+        h("button", { class: "big", "aria-label": "Τετράδιο λέξεων", onclick: wordsScreen }, "📒"),
+        h("button", { class: "big", "aria-label": "Διαβατήριο", onclick: passportScreen }, "🎫"),
+        h("button", { class: "big", "aria-label": "Βεβαίωση", onclick: () => pinScreen(() => issueCertificate(S.profile)) }, "📜"))));
+  }
+
+  /* ---------- Παιχνίδι: Φτιάξε το κλάσμα (πατάς τα κομμάτια) ---------- */
+  const BUILD = [[1, 2], [1, 4], [3, 4], [1, 3], [2, 3], [2, 4], [3, 8], [5, 8], [5, 6]];
+  const TERM_OF = { 2: "miso", 3: "trito", 4: "tetarto" };
+  function buildScreen() {
+    setDir(null);
+    const P = S.profile; P.build = P.build || 0;
+    const [a, b] = BUILD[P.build % BUILD.length];
+    const lang = S.lang, mother = lang === "el" ? null : lang;
+    const on = new Array(b).fill(false);
+    let tries = 0, done = false;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 120 120"); svg.setAttribute("width", "230"); svg.setAttribute("height", "230");
+    svg.setAttribute("role", "group"); svg.setAttribute("aria-label", "Πίτσα με " + b + " κομμάτια");
+    const count = h("div", { class: "center", style: "font-size:22px;direction:ltr", "aria-live": "polite" }, "0 / " + b);
+    const paths = [];
+    for (let i = 0; i < b; i++) {
+      const t0 = (i / b) * 2 * Math.PI - Math.PI / 2, t1 = ((i + 1) / b) * 2 * Math.PI - Math.PI / 2, r = 54;
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", `M60,60 L${60 + r * Math.cos(t0)},${60 + r * Math.sin(t0)} A${r},${r} 0 0 1 ${60 + r * Math.cos(t1)},${60 + r * Math.sin(t1)} Z`);
+      p.setAttribute("fill", EMPTY); p.setAttribute("stroke", STROKE); p.setAttribute("stroke-width", 2);
+      p.setAttribute("class", "slice"); p.setAttribute("tabindex", "0"); p.setAttribute("role", "button");
+      p.setAttribute("aria-pressed", "false"); p.setAttribute("aria-label", "Κομμάτι " + (i + 1));
+      const toggle = () => {
+        if (done) return; on[i] = !on[i];
+        p.setAttribute("fill", on[i] ? FILL : EMPTY); p.setAttribute("aria-pressed", String(on[i]));
+        count.textContent = on.filter(Boolean).length + " / " + b;
+        try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); tone(on[i] ? 520 : 390, 0, 0.08, 0.05, "triangle"); } catch (e) { }
+      };
+      p.addEventListener("click", toggle);
+      p.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+      svg.append(p); paths.push(p);
+    }
+    const term = TERM_OF[b] && a === 1 ? C.terms[TERM_OF[b]] : null;
+    const say1 = term ? term.el : `${a} / ${b}`;
+    const hint = h("div", { class: "hint", hidden: true });
+    const check = h("button", { class: "check", "aria-label": "Έλεγχος", onclick: async () => {
+      if (done) return;
+      const n = on.filter(Boolean).length;
+      if (n === a) {
+        done = true; check.textContent = "✔️";
+        if (tries === 0) celebrate(true); else beep(true);
+        markDay(); P.build++; if (term && !P.words.includes(TERM_OF[b])) P.words.push(TERM_OF[b]);
+        await saveProfile(); setTimeout(buildScreen, 1300);
+      } else {
+        tries++; beep(false); check.classList.remove("bad"); void check.offsetWidth;
+        hint.hidden = false; hint.replaceChildren(bi(n < a ? "more" : "fewer"), h("p", { style: "margin:4px 0 0;font-size:26px;direction:ltr;text-align:center" }, "🎯 " + a + " / " + b));
+      }
+    } }, "✔");
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "🍕"))),
+      h("div", { class: "card" },
+        h("div", { class: "target" }, guide("happy", 60), speakBtn(say1, "el", "Άκουσε το κλάσμα"), fracEl(a, b)),
+        term ? h("div", { class: "row", style: "justify-content:center" },
+          h("button", { class: "chip", lang: "el", onclick: () => say(term.el, "el") }, "🔊 ", term.el),
+          mother ? h("button", { class: "chip", lang: mother, dir: "rtl", onclick: () => say(term[mother], mother) }, "🔊 ", term[mother]) : null) : null,
+        h("div", { class: "pic" }, svg), count, hint, check));
+    setTimeout(() => say(say1, "el"), 300);
+  }
+
+  /* ---------- Παιχνίδι ακρόασης: ακούς τον ελληνικό όρο, βρίσκεις την κάρτα ---------- */
+  function listenScreen() {
+    const lang = S.lang, mother = lang === "el" ? null : lang;
+    const ids = S.profile.words.filter(id => C.terms[id]);
+    setDir(null);
+    if (ids.length < 3) {
+      return screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji" }, "🎧"))),
+        h("div", { class: "card center" }, h("div", { class: "emoji", style: "font-size:64px" }, "📒 → 🎧"), bi("collect")));
+    }
+    S.listen = (S.listen || 0) + 1;
+    const pick = shuffle(ids, S.listen * 7).slice(0, 3);
+    const target = pick[S.listen % pick.length];
+    const T = C.terms[target];
+    let done = false, tries = 0;
+    const grid = h("div", { class: "grid g3" });
+    for (const id of shuffle(pick, S.listen + 3)) {
+      const t = C.terms[id];
+      const btn = h("button", { class: "opt", style: "font-size:22px;flex-direction:column", lang: mother || "el", dir: mother ? "rtl" : "ltr", "aria-label": mother ? t[mother] : t.el, onclick: () => {
+        if (done) return;
+        const ok = id === target;
+        btn.classList.remove("bad"); void btn.offsetWidth; btn.classList.add(ok ? "ok" : "bad");
+        if (ok) { done = true; if (tries === 0) celebrate(true); else beep(true); markDay(); saveProfile(); setTimeout(listenScreen, 1300); }
+        else { tries++; beep(false); setTimeout(() => say(T.el, "el"), 400); }
+      } }, mother ? t[mother] : t.el);
+      grid.append(btn);
+    }
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "🎧"))),
+      h("div", { class: "card" },
+        h("div", { class: "target" }, guide("happy", 60), h("button", { class: "icon-btn", style: "min-width:96px;min-height:96px;font-size:44px", "aria-label": "Άκου τη λέξη", onclick: () => say(T.el, "el") }, "🔊")),
+        h("p", { class: "center muted" }, "👂 → 👆"),
+        grid));
+    setTimeout(() => say(T.el, "el"), 350);
+  }
+
+  /* ---------- Γέφυρα επικοινωνίας: εκπαιδευτικός ⇄ παιδί, με φωνή ---------- */
+  function talkScreen(side, langArg) {
+    setDir(null);
+    const lang = langArg || (S.lang && S.lang !== "el" ? S.lang : "ar");
+    const back = side === "teacher" ? teacherScreen : menuScreen;
+    const showBox = h("div", { class: "card center", style: "min-height:150px;display:flex;flex-direction:column;justify-content:center;gap:6px", "aria-live": "polite" },
+      h("p", { class: "muted" }, side === "teacher" ? "Πατήστε μια φράση: το παιδί τη βλέπει και την ακούει στη γλώσσα του." : "👆 → 🔊 ΕΛ"));
+    const show = (ph, toChild) => {
+      const big = toChild ? ph[lang] : ph.el, small = toChild ? ph.el : ph[lang];
+      showBox.replaceChildren(
+        h("div", { class: "emoji", style: "font-size:56px" }, ph.icon),
+        h("p", { lang: toChild ? lang : "el", dir: toChild ? "rtl" : "ltr", style: "font-size:34px;font-weight:700;margin:0" }, big),
+        h("p", { class: "muted", lang: toChild ? "el" : lang, dir: toChild ? "ltr" : "rtl", style: "font-size:18px;margin:0" }, small),
+        h("div", { class: "row", style: "justify-content:center" }, speakBtn(ph[lang], lang, "Άκου"), speakBtn(ph.el, "el", "Άκου στα ελληνικά")));
+      say(toChild ? ph[lang] : ph.el, toChild ? lang : "el");
+      try { showBox.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" }); } catch (e) { }
+    };
+    const list = (arr, toChild) => h("div", { class: "grid g2" }, ...arr.map(ph =>
+      h("button", { class: "big", style: "min-height:72px;font-size:18px;flex-direction:row;gap:10px", lang: toChild ? "el" : lang, dir: toChild ? "ltr" : "rtl", onclick: () => show(ph, toChild) },
+        h("span", { style: "font-size:26px" }, ph.icon), toChild ? ph.el : ph[lang])));
+    const langPick = side === "teacher" ? h("div", { class: "row", style: "justify-content:center;margin-bottom:10px" }, ...["ar", "fa"].map(c =>
+      h("button", { class: "chip" + (c === lang ? " sel" : ""), style: c === lang ? "background:var(--accent);color:#fff" : "", onclick: () => talkScreen(side, c) }, C.languages[c].name))) : null;
+    screen(topBar(back, h("span", { class: "emoji", "aria-hidden": "true" }, "💬")),
+      langPick, showBox,
+      h("h2", { style: "margin-top:14px" }, "👩‍🏫 → 🧒"), list(C.phrases.teacher, true),
+      h("h2", { style: "margin-top:14px" }, "🧒 → 👩‍🏫"), list(C.phrases.child, false),
+      h("p", { class: "draft" }, "Πρόχειρη μετάφραση: θέλει έλεγχο από δίγλωσσο αναθεωρητή."));
+  }
+
+  /* ---------- Βεβαίωση ολοκλήρωσης με ψηφιακή υπογραφή (ECDSA P-256, στη συσκευή) ---------- */
+  const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+  async function deviceKeys() {
+    let k = await DB.get("signkey");
+    if (!k) {
+      const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+      const pub = await crypto.subtle.exportKey("raw", pair.publicKey);
+      k = { priv: pair.privateKey, pub: b64u(pub) }; await DB.set("signkey", k);
+    }
+    return k;
+  }
+  const fingerprint = async pub => b64u(await crypto.subtle.digest("SHA-256", unb64u(pub))).slice(0, 8);
+  async function issueCertificate(p) {
+    setDir(null);
+    if (!(window.crypto && crypto.subtle)) return screen(topBar(menuScreen), h("div", { class: "card" }, h("p", null, "Η ψηφιακή υπογραφή χρειάζεται ασφαλή σύνδεση (https).")));
+    const k = await deviceKeys();
+    const d = p.diag || {}, now = new Date();
+    const month = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+    const body = `PMB-CERT1;mod=fractions-3-4;st=${p.path.done ? "3+" : p.path.stage};fr=${d.fr ?? "-"};w=${p.words.length};l=${p.lang};m=${month};k=${k.pub}`;
+    const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, k.priv, new TextEncoder().encode(body));
+    const cert = body + ";s=" + b64u(sig);
+    p.cert = { text: cert, month }; S.profile = p; await saveProfile();
+    celebrate(false);
+    showCertificate(p);
+  }
+  async function showCertificate(p) {
+    setDir(null);
+    const fp = await fingerprint(p.cert.text.match(/;k=([^;]+)/)[1]);
+    const copyBtn = h("button", { class: "small-btn", onclick: async () => { try { await navigator.clipboard.writeText(p.cert.text); copyBtn.textContent = "✔ Αντιγράφηκε"; } catch (e) { copyBtn.textContent = "Δεν έγινε αντιγραφή"; } } }, "📋 Αντιγραφή κειμένου");
+    screen(topBar(menuScreen, h("span", { class: "emoji", "aria-hidden": "true" }, "📜")),
+      h("div", { class: "card center", style: "border:3px solid var(--orange)" },
+        h("img", { src: "logo.jpg", alt: "PolyMath-Bridge", style: "width:180px;border-radius:12px" }),
+        h("h2", null, "Βεβαίωση ολοκλήρωσης"),
+        h("p", { style: "font-size:20px;margin:0" }, "Κλάσματα · Γ΄–Δ΄ Δημοτικού"),
+        h("p", { class: "muted" }, "Στάδιο " + (p.path.done ? "3 ✓" : p.path.stage) + " · " + p.words.length + " ελληνικοί όροι · " + p.cert.month),
+        qrSVG(p.cert.text),
+        h("p", { class: "muted" }, "Κωδικός συσκευής που υπέγραψε: ", h("strong", { style: "direction:ltr" }, fp)),
+        h("p", { class: "draft" }, "Μη επίσημη βεβαίωση: εκτίμηση του προγράμματος PolyMath-Bridge, επιβεβαιωμένη από εκπαιδευτικό. Χωρίς όνομα ή στοιχεία ταυτότητας."),
+        copyBtn));
+  }
+  function verifyScreen() {
+    setDir(null);
+    const inp = h("textarea", { "aria-label": "Κείμενο βεβαίωσης", rows: 4, style: "width:100%;font:inherit;font-size:14px;border-radius:12px;border:2px solid var(--line);padding:8px", placeholder: "PMB-CERT1;…" });
+    const out = h("div", { "aria-live": "polite" });
+    screen(topBar(teacherScreen, h("span", null, "✅")), h("div", { class: "card" }, h("h2", null, "Έλεγχος βεβαίωσης"),
+      h("p", { class: "muted" }, "Σκανάρετε το QR με την κάμερα του κινητού και επικολλήστε εδώ το κείμενο."), inp,
+      h("button", { class: "small-btn", style: "margin-top:10px", onclick: async () => {
+        const txt = inp.value.trim(); const m = txt.match(/^(PMB-CERT1;.*;k=([^;]+));s=([A-Za-z0-9_-]+)$/);
+        if (!m) { out.replaceChildren(h("p", { class: "hint" }, "❌ Δεν είναι βεβαίωση PolyMath-Bridge.")); return; }
+        try {
+          const key = await crypto.subtle.importKey("raw", unb64u(m[2]), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+          const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, unb64u(m[3]), new TextEncoder().encode(m[1]));
+          const f = Object.fromEntries(m[1].split(";").slice(1).map(x => x.split("=")));
+          const fp = await fingerprint(m[2]);
+          out.replaceChildren(ok
+            ? h("div", { class: "card", style: "background:var(--ok-bg);border-color:var(--ok)" }, h("h3", null, "✅ Γνήσια και αναλλοίωτη"),
+                h("p", null, `Κλάσματα · Στάδιο ${f.st} · ${f.w} όροι · ${f.m}`), h("p", { class: "muted" }, "Υπογράφηκε από τη συσκευή " + fp + "."))
+            : h("p", { class: "hint" }, "❌ Η υπογραφή δεν ταιριάζει: η βεβαίωση έχει αλλοιωθεί."));
+        } catch (e) { out.replaceChildren(h("p", { class: "hint" }, "❌ Δεν ήταν δυνατός ο έλεγχος σε αυτή τη συσκευή.")); }
+      } }, "Έλεγχος"), out));
+  }
+
+  /* ---------- Κάρτες συζήτησης για την οικογένεια (στη γλώσσα της) ---------- */
+  const FAMILY = {
+    el: t => `Σήμερα το παιδί σας έμαθε: «${t}». Ρωτήστε το: Δείξε μου «${t}» με ένα ψωμί ή ένα μήλο.`,
+    ar: t => `اليوم تعلّم طفلك: «${t}». اسأله: أرني «${t}» باستخدام رغيف خبز أو تفاحة.`,
+    fa: t => `امروز فرزند شما یاد گرفت: «${t}». از او بپرسید: با یک نان یا یک سیب «${t}» را نشانم بده.`
+  };
+  function familyCards(lang) {
+    const L = C.languages[lang] ? lang : "el";
+    return (S.profile ? S.profile.words : []).slice(-3).reverse().map(id => C.terms[id]).filter(Boolean)
+      .map(tm => ({ tm, mother: FAMILY[L](tm[L] || tm.el), greek: FAMILY.el(tm.el) }));
+  }
+  function familyScreen() {
+    setDir(null);
+    const lang = S.lang, rtl = lang !== "el";
+    const cards = familyCards(lang);
+    screen(topBar(menuScreen, h("span", { class: "emoji", "aria-hidden": "true" }, "👪")),
+      h("div", { class: "row", style: "justify-content:center" }, guide("happy", 64), h("h2", { style: "margin:0" }, "🏠 💬")),
+      cards.length ? h("div", { class: "grid" }, ...cards.map(c => h("div", { class: "card" },
+        h("div", { class: "row", style: "justify-content:space-between;flex-wrap:nowrap" },
+          h("p", { lang, dir: rtl ? "rtl" : "ltr", style: "font-size:21px;margin:0;flex:1" }, c.mother), speakBtn(c.mother, lang, "Άκου")),
+        rtl ? h("div", { class: "row", style: "justify-content:space-between;flex-wrap:nowrap;margin-top:8px" },
+          h("p", { class: "muted", lang: "el", style: "margin:0;flex:1" }, c.greek), speakBtn(c.greek, "el", "Άκου στα ελληνικά")) : null)))
+        : h("p", { class: "card center emoji" }, "📒 → 👪"),
+      h("p", { class: "muted center" }, "Κάρτες για να μιλήσει η οικογένεια με το παιδί για όσα έμαθε, με πράγματα της κουζίνας."));
+  }
+
+  /* ---------- Στούντιο «Φωνές της κοινότητας»: ηχογραφήσεις από ανθρώπους, στη συσκευή ---------- */
+  function studioItems(lang) {
+    const out = [], add = (text, kind) => { const c = cleanSpeech(text); if (c && !out.some(o => o.c === c)) out.push({ text, c, kind }); };
+    add(C.languages[lang].greet, "👋");
+    for (const [k, ic] of [["bravo", "⭐"], ["again", "🔁"], ["more", "🍕"], ["fewer", "🍕"], ["back", "💪"], ["lessonDone", "🏁"], ["newSticker", "🏅"], ["collect", "📒"]]) add(C.ui[lang][k], ic);
+    for (const tm of Object.values(C.terms)) add(tm[lang] || tm.el, "📒");
+    for (const ph of C.phrases.teacher) add(ph[lang], ph.icon);
+    for (const ph of C.phrases.child) add(ph[lang], ph.icon);
+    for (const pr of C.problems) {
+      const T = C.templates[pr.type];
+      if (lang === "el") { add(fill(T.s2, pr, "el"), "🍕"); } else add(fill(T[lang], pr, lang), "🍕");
+    }
+    return out;
+  }
+  let recorder = null;
+  async function saveRecIndex() { await DB.set("recidx", [...REC]); }
+  function studioScreen(langArg) {
+    setDir(null);
+    const lang = langArg || "ar";
+    const items = studioItems(lang);
+    const count = () => items.filter(it => REC.has(recKey(lang, it.text))).length;
+    const head = h("p", { style: "font-size:20px;font-weight:700;direction:ltr" }, "🎙️ " + count() + " / " + items.length);
+    const support = "mediaDevices" in navigator && "MediaRecorder" in window;
+    const rows = items.map(it => {
+      const k = recKey(lang, it.text);
+      const badge = h("span", { style: "font-size:20px", "aria-label": REC.has(k) ? "Ηχογραφημένο" : "Χωρίς ηχογράφηση" }, REC.has(k) ? "✅" : "▫️");
+      const recBtn = h("button", { class: "small-btn", "aria-label": "Ηχογράφηση", disabled: !support }, "⏺️");
+      recBtn.onclick = async () => {
+        if (recorder) { recorder.stop(); return; }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const chunks = []; recorder = new MediaRecorder(stream);
+          recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+          recorder.onstop = async () => {
+            stream.getTracks().forEach(tr => tr.stop()); recorder = null; recBtn.textContent = "⏺️"; recBtn.style.background = "";
+            const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : "audio/webm" });
+            if (blob.size < 200) return;
+            await DB.set("rec:" + k, blob); REC.add(k); await saveRecIndex();
+            badge.textContent = "✅"; head.textContent = "🎙️ " + count() + " / " + items.length; say(it.text, lang);
+          };
+          recorder.start(); recBtn.textContent = "⏹️"; recBtn.style.background = "#fdecea";
+          setTimeout(() => { if (recorder && recorder.state === "recording") recorder.stop(); }, 15000);
+        } catch (e) { recBtn.textContent = "🚫"; }
+      };
+      const del = h("button", { class: "small-btn", "aria-label": "Διαγραφή ηχογράφησης", onclick: async () => {
+        REC.delete(k); await saveRecIndex(); await DB.set("rec:" + k, null); badge.textContent = "▫️"; head.textContent = "🎙️ " + count() + " / " + items.length;
+      } }, "🗑️");
+      return h("div", { class: "card", style: "padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
+        badge, h("span", { style: "font-size:22px" }, it.kind),
+        h("span", { lang, dir: lang === "el" ? "ltr" : "rtl", style: "flex:1;min-width:160px;font-size:19px" }, it.c),
+        h("button", { class: "small-btn", "aria-label": "Άκου", onclick: () => say(it.text, lang) }, "🔊"), recBtn, del);
+    });
+    const voice = bestVoice(lang);
+    screen(topBar(teacherScreen, h("span", null, "🎙️")),
+      h("div", { class: "card" }, h("h2", null, "Φωνές της κοινότητας"),
+        h("p", null, "Ένας ενήλικας που μιλά τη γλώσσα (γονιός, διαμεσολαβητής, εθελοντής) ηχογραφεί κάθε φράση. Από εκεί και πέρα η εφαρμογή μιλά στο παιδί με ανθρώπινη φωνή, χωρίς internet."),
+        h("div", { class: "row", style: "margin:8px 0" }, ...["ar", "fa", "el"].map(c => h("button", { class: "chip", style: c === lang ? "background:var(--accent);color:#fff" : "", onclick: () => studioScreen(c) }, C.languages[c].name))),
+        h("p", { class: "muted" }, "Φωνή συσκευής για " + C.languages[lang].name + ": " + (voice ? "✓ " + voice.name : "✗ δεν υπάρχει, άρα οι ηχογραφήσεις είναι απαραίτητες")),
+        head,
+        h("p", { class: "draft" }, "Ηχογραφούν μόνο ενήλικες που συναινούν. Οι ηχογραφήσεις μένουν σε αυτή τη συσκευή. Όχι φωνές παιδιών."),
+        h("div", { class: "row" },
+          h("button", { class: "small-btn", onclick: () => exportVoices(lang) }, "⬇️ Εξαγωγή πακέτου φωνών"),
+          (() => { const inp = h("input", { type: "file", accept: "application/json", style: "display:none", onchange: e => importVoices(e.target.files[0]) });
+            return h("label", { class: "small-btn", style: "display:inline-flex;align-items:center;cursor:pointer" }, "⬆️ Εισαγωγή", inp); })())),
+      h("div", { class: "grid", style: "margin-top:12px" }, ...rows));
+  }
+  const blobToDataURL = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+  async function exportVoices(lang) {
+    const pack = { format: "pmb-voices-1", lang, items: {} };
+    for (const k of REC) if (k.startsWith(lang + ":")) { const b = await DB.get("rec:" + k); if (b) pack.items[k] = await blobToDataURL(b); }
+    const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(pack)], { type: "application/json" })), download: `pmb-voices-${lang}.json` });
+    document.body.append(a); a.click(); a.remove();
+  }
+  async function importVoices(file) {
+    if (!file) return;
+    try {
+      const pack = JSON.parse(await file.text()); if (pack.format !== "pmb-voices-1") throw 0;
+      for (const [k, url] of Object.entries(pack.items)) { const b = await (await fetch(url)).blob(); await DB.set("rec:" + k, b); REC.add(k); }
+      await saveRecIndex(); studioScreen(pack.lang);
+    } catch (e) { alert("Μη έγκυρο πακέτο φωνών."); }
+  }
+
+  /* ---------- 4. Τετράδιο λέξεων ---------- */
+  function wordsScreen() {
+    setDir(null);
+    const lang = S.lang;
+    const list = S.profile.words.map(tid => C.terms[tid]).filter(Boolean);
+    screen(topBar(menuScreen, h("span", { class: "emoji", "aria-hidden": "true" }, "📒")),
+      list.length ? h("div", { class: "grid g2" }, ...list.map(t => {
+        const card = h("button", { class: "flip", "aria-label": t.el + (lang !== "el" ? " / " + t[lang] : ""), onclick: () => {
+          card.classList.toggle("on");
+          const onBack = card.classList.contains("on") && lang !== "el";
+          say(onBack ? t[lang] : t.el, onBack ? lang : "el");
+        } },
+          h("div", { class: "in" },
+            h("div", { class: "face", lang: "el" }, h("strong", null, t.el), h("small", null, "🔊 ↻")),
+            h("div", { class: "face back", lang: lang !== "el" ? lang : "el", dir: lang !== "el" ? "rtl" : "ltr" }, lang !== "el" ? t[lang] : t.el, h("small", { dir: "ltr" }, "🔊 ↻"))));
+        return card;
+      }))
+        : h("p", { class: "card center emoji" }, "📒 ✨"));
+  }
+
+  /* ---------- 5. Διαβατήριο μάθησης (QR χωρίς στοιχεία ταυτότητας) ---------- */
+  function passportPayload(p) {
+    const d = p.diag || {};
+    // Μόνο επίπεδα. Χωρίς όνομα, εικονίδιο, ημερομηνία γέννησης ή χώρα.
+    return `PMB1;l=${p.lang};c=${d.count ?? "-"};pv=${d.pv ?? "-"};op=${d.ops ?? "-"};fr=${d.fr ?? "-"};st=${p.path.stage}${p.path.done ? "+" : ""};w=${p.words.length}`;
+  }
+  function qrSVG(text) {
+    const qr = qrcode(0, "M"); qr.addData(text); qr.make();
+    const div = h("div", { id: "qr", html: qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }) });
+    return div;
+  }
+  function passportScreen() {
+    setDir(null);
+    const payload = passportPayload(S.profile);
+    const d = S.profile.diag || {};
+    screen(topBar(menuScreen, h("span", { class: "emoji", "aria-hidden": "true" }, "🎫")),
+      h("div", { class: "card center" },
+        qrSVG(payload),
+        h("table", { style: "margin-top:12px" },
+          h("tbody", null, ...SKILLS.map(s => h("tr", null, h("td", null, s.el), h("td", null, h("span", { class: "lvl l" + (d[s.id] ?? 0) }, String(d[s.id] ?? "–"))))),
+            h("tr", null, h("td", null, "Στάδιο διαδρομής κλασμάτων"), h("td", null, String(S.profile.path.stage) + (S.profile.path.done ? " ✓" : ""))),
+            h("tr", null, h("td", null, "Λέξεις"), h("td", null, String(S.profile.words.length))))),
+        h("p", { class: "muted" }, "Χωρίς όνομα ή στοιχεία ταυτότητας. Η οικογένεια το δείχνει μόνο αν το θέλει."),
+        S.profile.cert ? h("button", { class: "small-btn", onclick: () => showCertificate(S.profile) }, "📜 Βεβαίωση") : null));
+  }
+
+  /* ---------- Εκπαιδευτικός (PIN) ---------- */
+  async function pinScreen(next) {
+    if (typeof next !== "function") next = null;
+    setDir(null);
+    const stored = (await DB.get("pin")) || "1234";
+    let entry = "";
+    const shown = h("div", { class: "center", style: "font-size:32px;letter-spacing:12px;min-height:48px", "aria-live": "polite" }, "");
+    const msg = h("p", { class: "muted center" }, stored === "1234" ? "Αρχικό PIN: 1234. Άλλαξέ το μετά την πρώτη είσοδο." : "");
+    const press = k => {
+      if (k === "⌫") entry = entry.slice(0, -1); else if (entry.length < 6) entry += k;
+      shown.textContent = "•".repeat(entry.length);
+      if (entry.length >= 4 && entry === stored) (next || teacherScreen)();
+    };
+    screen(topBar(next ? menuScreen : langScreen, h("span", null, "🔒")), h("div", { class: "card" }, h("h2", { class: "center" }, "PIN εκπαιδευτικού"), shown,
+      h("div", { class: "pin-pad" }, ...["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map(k => k ? h("button", { "aria-label": k === "⌫" ? "Σβήσιμο" : k, onclick: () => press(k) }, k) : h("span"))), msg));
+  }
+  async function teacherScreen() {
+    setDir(null);
+    const profiles = (await allProfiles()).filter(p => p.diag);
+    const lv = v => h("span", { class: "lvl l" + (v ?? 0) }, String(v ?? "–"));
+    const table = h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "Εικονίδιο"), ...SKILLS.map(s => h("th", null, s.el)), h("th", null, "Στάδιο"), h("th", null, "Σωστές"))),
+      h("tbody", null, ...profiles.map(p => h("tr", null,
+        h("td", { style: "font-size:26px" }, p.icon, " ", h("span", { class: "muted" }, C.languages[p.lang].name)),
+        ...SKILLS.map(s => h("td", null, lv(p.diag[s.id]))),
+        h("td", null, stageSelect(p)),
+        h("td", null, p.path.answered ? Math.round(100 * p.path.correct / p.path.answered) + "%" : "–")))));
+
+    // Πρόταση ομάδων για κοινές δραστηριότητες (σταθερός κανόνας: επίπεδο κλασμάτων)
+    const groups = { "Ομάδα Α · κλάσματα 0–1": [], "Ομάδα Β · κλάσματα 2": [], "Ομάδα Γ · κλάσματα 3": [] };
+    const gk = Object.keys(groups);
+    for (const p of profiles) { const f = p.diag.fr ?? 0; groups[gk[f <= 1 ? 0 : f === 2 ? 1 : 2]].push(p.icon); }
+
+    const lvlSel = h("select", { "aria-label": "Επίπεδο φύλλου", style: "min-height:48px;font:inherit;border-radius:12px;padding:0 8px" },
+      h("option", { value: "1" }, "Επίπεδο 1 (μισά, τέταρτα)"), h("option", { value: "2" }, "Επίπεδο 2 (τρίτα, τέταρτα)"), h("option", { value: "3" }, "Επίπεδο 3 (όγδοα, έκτα)"));
+
+    screen(topBar(langScreen, h("span", null, "👩‍🏫")),
+      h("div", { class: "card" }, h("h2", null, "Αποτελέσματα ανά εικονίδιο"),
+        profiles.length ? h("div", { class: "tbl" }, table) : h("p", { class: "muted" }, "Δεν υπάρχουν ακόμα αποτελέσματα σε αυτή τη συσκευή."),
+        h("p", { class: "muted" }, "Επίπεδα 0–3 από το διαγνωστικό με σταθερούς κανόνες. Είναι ένδειξη, όχι αξιολόγηση: την απόφαση την παίρνετε εσείς.")),
+      h("div", { class: "card", style: "margin-top:12px" }, h("h2", null, "Πρόταση ομάδων για κοινές δραστηριότητες"),
+        ...gk.map(k => h("p", null, h("strong", null, k + ": "), groups[k].length ? groups[k].join(" ") : "—")),
+        h("p", { class: "muted" }, "Μόνο για κοινές δραστηριότητες στο κανονικό μάθημα. Δεν χρησιμοποιείται για χωρισμό σε ξεχωριστά τμήματα.")),
+      h("div", { class: "card", style: "margin-top:12px" }, h("h2", null, "Εργαλεία"),
+        h("div", { class: "row" },
+          h("button", { class: "small-btn", onclick: () => talkScreen("teacher") }, "💬 Γέφυρα επικοινωνίας"),
+          h("button", { class: "small-btn", onclick: verifyScreen }, "✅ Έλεγχος βεβαίωσης"),
+          h("button", { class: "small-btn", onclick: () => studioScreen("ar") }, "🎙️ Φωνές της κοινότητας"))),
+      h("div", { class: "card", style: "margin-top:12px" }, h("h2", null, "Φύλλο εργασίας στα ελληνικά"),
+        h("div", { class: "row" }, lvlSel, h("button", { class: "small-btn", onclick: () => printWorksheet(+lvlSel.value) }, "🖨️ Εκτύπωση"))),
+      h("div", { class: "card", style: "margin-top:12px" }, h("h2", null, "Ρυθμίσεις συσκευής"),
+        h("div", { class: "row" },
+          h("button", { class: "small-btn", onclick: changePin }, "Αλλαγή PIN"),
+          h("button", { class: "small-btn", style: "border-color:#b3261e;color:#b3261e", onclick: wipeAll }, "Διαγραφή όλων των δεδομένων")),
+        h("p", { class: "muted" }, `Πακέτο περιεχομένου ${C.version}. Αραβικά: ${C.reviewed.ar ? "ελεγμένα" : "ΠΡΟΧΕΙΡΑ, θέλουν αναθεώρηση"}. Φαρσί: ${C.reviewed.fa ? "ελεγμένα" : "ΠΡΟΧΕΙΡΑ, θέλουν αναθεώρηση"}. Όλα τα δεδομένα μένουν σε αυτή τη συσκευή.`)));
+  }
+  function stageSelect(p) {
+    const sel = h("select", { "aria-label": "Στάδιο για " + p.icon, style: "min-height:44px;font:inherit;border-radius:10px;padding:0 6px", onchange: async () => {
+      const v = sel.value; const q = await DB.get("p:" + p.icon); if (!q) return;
+      if (v === "done") q.path.done = true; else { q.path.done = false; q.path.stage = +v; q.path.recent = []; }
+      q.updated = Date.now(); await DB.set("p:" + p.icon, q);
+      if (S.profile && S.profile.icon === p.icon) S.profile = q;
+    } }, ...[["1", "1"], ["2", "2"], ["3", "3"], ["done", "3 ✓"]].map(([v, l]) => h("option", { value: v }, l)));
+    sel.value = p.path.done ? "done" : String(p.path.stage);
+    return sel;
+  }
+  function changePin() {
+    const inp = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", "aria-label": "Νέο PIN", maxlength: "6" });
+    const msg = h("p", { class: "muted", "aria-live": "polite" });
+    screen(topBar(teacherScreen), h("div", { class: "card" }, h("h2", null, "Αλλαγή PIN"), inp, msg,
+      h("button", { class: "small-btn", style: "margin-top:12px", onclick: async () => {
+        if (!/^\d{4,6}$/.test(inp.value)) { msg.textContent = "Το PIN πρέπει να έχει 4–6 ψηφία."; return; }
+        await DB.set("pin", inp.value); msg.textContent = "Το PIN άλλαξε."; setTimeout(teacherScreen, 700);
+      } }, "Αποθήκευση")));
+  }
+  function wipeAll() {
+    screen(topBar(teacherScreen), h("div", { class: "card" }, h("h2", null, "Διαγραφή όλων των δεδομένων"),
+      h("p", null, "Θα διαγραφεί όλη η πρόοδος από αυτή τη συσκευή. Δεν αναιρείται."),
+      h("div", { class: "row" },
+        h("button", { class: "small-btn", onclick: teacherScreen }, "Ακύρωση"),
+        h("button", { class: "small-btn", style: "border-color:#b3261e;color:#b3261e", onclick: async () => {
+          await DB.clear(); S = { lang: null, icon: null, profile: null }; langScreen();
+        } }, "Ναι, διαγραφή"))));
+  }
+  function printWorksheet(level) {
+    const sets = { 1: [[1, 2], [1, 4], [3, 4], [2, 4], [1, 2], [2, 2]], 2: [[1, 3], [2, 3], [3, 4], [1, 4], [2, 6], [3, 3]], 3: [[3, 8], [5, 8], [1, 6], [5, 6], [7, 8], [2, 8]] };
+    const ws = document.getElementById("ws");
+    ws.replaceChildren(h("h2", null, "Κλάσματα · Φύλλο εργασίας"), h("p", null, "Γράψε το κλάσμα που έχει χρώμα."),
+      ...sets[level].map(([a, b], i) => h("div", { class: "item" }, shapeSVG(i % 2 ? "bar" : "circle", a, b, 120), h("div", { class: "blank" }, "____ / ____"))),
+      h("p", { style: "font-size:10pt;margin-top:8mm" }, "PolyMath-Bridge · CC BY-SA 4.0"));
+    try { window.print(); } catch (e) { }
+  }
+
+  /* ---------- Εκκίνηση ---------- */
+  DB.open().then(async () => { REC = new Set((await DB.get("recidx")) || []); langScreen(); });
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+    navigator.serviceWorker.register("sw.js").catch(() => { });
+  }
+})();
