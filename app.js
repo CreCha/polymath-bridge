@@ -111,33 +111,67 @@
     const tEl = h("div", { role: "status", style: "position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1b2740;color:#fff;padding:8px 16px;border-radius:20px;font-size:18px;z-index:60;direction:ltr" }, txt);
     document.body.append(tEl); setTimeout(() => tEl.remove(), 1800);
   }
-  async function ttsSay(text, lang) {
-    try {
-      if (!("speechSynthesis" in window)) return;
-      speechSynthesis.cancel();
-      await voicesReady();
-      const v = bestVoice(lang);
-      // Χωρίς φωνή για αυτή τη γλώσσα: σιωπή, όχι λάθος προφορά από φωνή άλλης γλώσσας
-      if (!v) { toast("🔇 " + C.languages[lang].name); return; }
-      const u = new SpeechSynthesisUtterance(speechText(text, lang));
-      u.lang = v.lang; u.voice = v; u.rate = 0.9;
-      speechSynthesis.speak(u);
-    } catch (e) { /* χωρίς ήχο */ }
+  function ttsSay(text, lang) {
+    return new Promise(async done => {
+      try {
+        if (!("speechSynthesis" in window)) return done();
+        speechSynthesis.cancel();
+        await voicesReady();
+        const v = bestVoice(lang);
+        // Χωρίς φωνή για αυτή τη γλώσσα: σιωπή, όχι λάθος προφορά από φωνή άλλης γλώσσας
+        if (!v) { toast("🔇 " + C.languages[lang].name); return done(); }
+        const txt = speechText(text, lang), u = new SpeechSynthesisUtterance(txt);
+        u.lang = v.lang; u.voice = v; u.rate = 0.9;
+        u.onend = u.onerror = () => done();
+        setTimeout(done, 1500 + txt.length * 110);
+        speechSynthesis.speak(u);
+      } catch (e) { done(); }
+    });
   }
-  function stopSound() { try { speechSynthesis.cancel(); } catch (e) { } try { if (player) player.pause(); } catch (e) { } }
+  // Ενσωματωμένα ηχητικά (audio/<γλώσσα>/<κλειδί>.mp3): μιλάει αραβικά/φαρσί σε κάθε συσκευή, και χωρίς ίντερνετ
+  let BUNDLE = new Set(), LISTGEN = 0;
+  // Ένα αρχείο ανά γλώσσα (voices-ar.json, voices-fa.json): κλειδί → ήχος mp3
+  const PACK = {};
+  async function loadPack(l) {
+    if (PACK[l] !== undefined) return PACK[l];
+    PACK[l] = null;
+    try { PACK[l] = await (await fetch("voices-" + l + ".json")).json(); for (const k of Object.keys(PACK[l])) BUNDLE.add(k); } catch (e) { PACK[l] = undefined; }
+    return PACK[l];
+  }
+  async function loadBundle() { await Promise.all(["ar", "fa"].map(loadPack)); }
+  function playUrl(src, revoke) {
+    return new Promise(done => {
+      try { speechSynthesis.cancel(); } catch (e) { }
+      try { if (player) { player.onpause = null; player.pause(); } } catch (e) { }
+      const a = new Audio(src); player = a;
+      const fin = ok => { a.onended = a.onerror = a.onpause = null; if (revoke) URL.revokeObjectURL(src); done(ok); };
+      a.onended = () => fin(true); a.onpause = () => fin(true); a.onerror = () => fin(false);
+      a.play().catch(() => fin(false));
+    });
+  }
+  function stopSound() { LISTGEN++; try { speechSynthesis.cancel(); } catch (e) { } try { if (player) player.pause(); } catch (e) { } }
   async function say(text, lang) {
     const k = recKey(lang, text);
     if (REC.has(k)) {
-      try {
-        const blob = await DB.get("rec:" + k);
-        if (blob) {
-          try { speechSynthesis.cancel(); } catch (e) { }
-          if (player) { player.pause(); URL.revokeObjectURL(player.src); }
-          player = new Audio(URL.createObjectURL(blob)); await player.play(); return;
-        }
-      } catch (e) { /* συνεχίζει με φωνή συσκευής */ }
+      try { const blob = await DB.get("rec:" + k); if (blob && await playUrl(URL.createObjectURL(blob), true)) return; } catch (e) { }
     }
-    ttsSay(text, lang);
+    const bk = lang + "/" + k;
+    if (BUNDLE.has(bk)) {
+      // Ελληνικά: προτιμά τη φωνή της συσκευής αν υπάρχει. Αραβικά/φαρσί: πάντα τα ενσωματωμένα.
+      let useDevice = false;
+      if (lang === "el") { try { await voicesReady(); useDevice = !!bestVoice("el"); } catch (e) { } }
+      if (!useDevice && PACK[lang] && await playUrl(PACK[lang][bk])) return;
+    }
+    return ttsSay(text, lang);
+  }
+  // Λέει φράσεις τη μία μετά την άλλη· σταματά αν αλλάξει οθόνη ή ξεκινήσει άλλος ήχος
+  async function sayList(items) {
+    const my = ++LISTGEN, tok = SCREEN;
+    for (const [tx, l] of items) {
+      if (my !== LISTGEN || tok !== SCREEN) return;
+      await say(tx, l);
+      await new Promise(r => setTimeout(r, 250));
+    }
   }
   try { speechSynthesis.onvoiceschanged = () => { }; speechSynthesis.getVoices(); } catch (e) { }
   let actx = null;
@@ -172,7 +206,7 @@
     if (addStar && S.profile) { S.profile.stars = (S.profile.stars || 0) + 1; const st = document.querySelector(".stars"); if (st) { st.lastChild.textContent = " " + S.profile.stars; st.setAttribute("aria-label", "Αστέρια " + S.profile.stars); st.classList.remove("bump"); void st.offsetWidth; st.classList.add("bump"); } }
   }
   const starsChip = () => h("span", { class: "stars", "aria-label": "Αστέρια " + ((S.profile && S.profile.stars) || 0) }, "⭐", " " + ((S.profile && S.profile.stars) || 0));
-  const speakBtn = (text, lang, label) => h("button", { class: "icon-btn", "aria-label": label || "Άκουσε", onclick: () => say(text, lang) }, "🔊");
+  const speakBtn = (text, lang, label) => h("button", { class: "icon-btn", "aria-label": label || "Άκουσε", onclick: () => { LISTGEN++; say(text, lang); } }, "🔊");
 
   /* ---------- Οδηγός-χαρακτήρας «Μπρι» (πρωτότυπος, SVG) ---------- */
   function guide(mood, size) {
@@ -222,10 +256,10 @@
     p.goal = p.goal && p.goal.d === d ? p.goal : { d, n: 0 }; p.goal.n++;
   }
   const GOAL = 5;
-  function goalRing() {
+  function goalRing(small) {
     const p = S.profile, n = p.goal && p.goal.d === today() ? Math.min(p.goal.n, GOAL) : 0, done = n >= GOAL;
     const r = 26, c = 2 * Math.PI * r, wrap = h("span", { role: "img", "aria-label": "Σημερινός στόχος " + n + " από " + GOAL });
-    wrap.innerHTML = `<svg width="72" height="72" viewBox="0 0 72 72"><circle cx="36" cy="36" r="${r}" fill="none" stroke="#e3e8f2" stroke-width="8"/>
+    wrap.innerHTML = `<svg width="${small ? 48 : 72}" height="${small ? 48 : 72}" viewBox="0 0 72 72"><circle cx="36" cy="36" r="${r}" fill="none" stroke="#e3e8f2" stroke-width="8"/>
       <circle cx="36" cy="36" r="${r}" fill="none" stroke="${done ? "#2e7d32" : "#d9702a"}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - n / GOAL)}" transform="rotate(-90 36 36)"/>
       <text x="36" y="42" text-anchor="middle" font-size="${done ? 22 : 17}" font-weight="700" fill="#1b2740" style="direction:ltr">${done ? "✓" : n + "/" + GOAL}</text></svg>`;
     return wrap;
@@ -341,6 +375,86 @@
 
   /* ---------- Μενού παιδιού ---------- */
   function menuScreen() {
+    setDir(S.lang);
+    const p = S.profile.path, lang = S.lang, U = C.ui[lang] || C.ui.el;
+    const node = mapPos(p);
+    const bubble = h("div", { class: "bubble" },
+      h("p", { lang, dir: lang === "el" ? "ltr" : "rtl" }, U.play),
+      lang !== "el" ? h("p", { class: "sub", lang: "el", dir: "ltr" }, C.ui.el.play) : null);
+    const games = [
+      ["g-pizza", "Φτιάξε το κλάσμα", "🍕", "½ · ¾", buildScreen],
+      ["g-feed", "Τάισε τον Μπρι", "😋", "🍕 → 🍽️", feedScreen],
+      ["g-fair", "Δίκαιο μοίρασμα", "⚖️", "🍕 = 🍕", fairScreen],
+      ["g-listen", "Άκου και βρες", "🎧", "👂 → 👆", listenScreen]];
+    const tools = [
+      ["Τετράδιο λέξεων", "📒", wordsScreen, String(S.profile.words.length)],
+      ["Γέφυρα επικοινωνίας", "💬", () => talkScreen("child")],
+      ["Για την οικογένεια", "👪", familyScreen],
+      ["Αυτοκόλλητα", "🏅", albumScreen, String((S.profile.stickers || []).length)],
+      ["Διαβατήριο μάθησης", "🎫", passportScreen],
+      ["Ξανά το διαγνωστικό", "🧩", diagStart]];
+    screen(
+      topBar(iconScreen, h("div", { class: "row" }, daysChip(), starsChip(), goalRing(true), h("span", { class: "emoji", "aria-hidden": "true" }, S.icon))),
+      h("div", { class: "hello" }, guide("cheer", 76), bubble, speakBtn(U.play, lang, "Άκουσε")),
+      worldMap(node, p),
+      h("div", { class: "games" }, ...games.map(([cls, label, em, sub, fn]) =>
+        h("button", { class: "game " + cls, "aria-label": label, onclick: fn }, h("span", { class: "em" }, em), h("span", { class: "sub", style: "direction:ltr" }, sub)))),
+      h("div", { class: "tools" }, ...tools.map(([label, em, fn, badge]) =>
+        h("button", { class: "tool", "aria-label": label, onclick: fn }, em, badge ? h("b", { class: "badge", style: "direction:ltr" }, badge) : null))));
+    if (!S.greeted) { S.greeted = true; later(() => say(U.play, lang), 400); }
+  }
+  // Θέση στον χάρτη: 3 στάδια × 3 μαθήματα (5 ερωτήσεις το καθένα) = 9 νησιά
+  function mapPos(p) {
+    if (p.done) return 9;
+    if (p.stageSeen !== p.stage) { p.stageSeen = p.stage; p.stageAt = p.answered || 0; }
+    return (p.stage - 1) * 3 + Math.min(2, Math.floor(((p.answered || 0) - (p.stageAt || 0)) / LESSON));
+  }
+  const MAP_PTS = [[74, 382], [184, 352], [292, 312], [206, 262], [92, 224], [168, 176], [284, 140], [210, 92], [104, 60]];
+  function worldMap(cur, p) {
+    const ns = "http://www.w3.org/2000/svg";
+    const wrap = h("div", { class: "world" });
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 360 420"); svg.setAttribute("role", "group"); svg.setAttribute("aria-label", "Χάρτης: νησί " + Math.min(cur + 1, 9) + " από 9");
+    const isl = ["#9ad48f", "#f3d98c", "#f7b98f"], islDark = ["#5fa758", "#c9a94e", "#d9833f"];
+    const path = MAP_PTS.map((q, i) => (i ? "L" : "M") + q[0] + " " + q[1]).join(" ");
+    const doneUpTo = Math.min(cur, 8);
+    const donePath = MAP_PTS.slice(0, doneUpTo + 1).map((q, i) => (i ? "L" : "M") + q[0] + " " + q[1]).join(" ");
+    let g = `<defs><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe6fb"/><stop offset="1" stop-color="#7cc3ea"/></linearGradient></defs>
+      <rect x="0" y="0" width="360" height="420" rx="26" fill="url(#sea)"/>
+      <g class="waves" stroke="#fff" stroke-width="3" fill="none" opacity=".55" stroke-linecap="round">
+        <path d="M20 120 q12 -8 24 0 t24 0"/><path d="M250 210 q12 -8 24 0 t24 0"/><path d="M30 300 q12 -8 24 0 t24 0"/><path d="M270 390 q12 -8 24 0 t24 0"/></g>
+      <text x="312" y="40" font-size="30" class="sun">☀️</text>
+      <text x="22" y="170" font-size="26" class="boat">⛵</text>
+      <text x="24" y="410" font-size="24">🏠</text>`;
+    MAP_PTS.forEach((q, i) => { const s = Math.floor(i / 3); g += `<ellipse cx="${q[0]}" cy="${q[1] + 10}" rx="46" ry="22" fill="${isl[s]}" stroke="${islDark[s]}" stroke-width="3"/>`; });
+    g += `<path d="${path}" stroke="#fff" stroke-width="6" stroke-dasharray="2 12" stroke-linecap="round" fill="none"/>`;
+    g += `<path d="${donePath}" stroke="#d9702a" stroke-width="6" stroke-linecap="round" fill="none" class="trail"/>`;
+    g += `<g><ellipse cx="300" cy="62" rx="40" ry="20" fill="#e3c7f5" stroke="#9b6fc0" stroke-width="3"/><text x="284" y="60" font-size="30">🏫</text>${cur >= 9 ? '<text x="318" y="34" font-size="24">🏆</text>' : ""}</g>`;
+    svg.innerHTML = g;
+    MAP_PTS.forEach((q, i) => {
+      const state = i < cur ? "done" : i === cur ? "cur" : "locked";
+      const n = document.createElementNS(ns, "g");
+      n.setAttribute("class", "node " + state); n.setAttribute("tabindex", "0"); n.setAttribute("role", "button");
+      n.setAttribute("aria-label", "Νησί " + (i + 1) + (state === "done" ? " ✓" : state === "locked" ? " 🔒" : ""));
+      n.innerHTML = (state === "cur" ? `<circle class="ring" cx="${q[0]}" cy="${q[1]}" r="30" fill="none" stroke="#fff" stroke-width="4"/>` : "") +
+        `<circle cx="${q[0]}" cy="${q[1] + 4}" r="24" fill="${state === "done" ? "#c77a16" : state === "cur" ? "#12284a" : "#9aa8bf"}"/>` +
+        `<circle cx="${q[0]}" cy="${q[1]}" r="24" fill="${state === "done" ? "#f0a43a" : state === "cur" ? "#1d3a66" : "#cfd8e6"}"/>` +
+        `<text x="${q[0]}" y="${q[1] + 8}" text-anchor="middle" font-size="${state === "cur" ? 24 : 20}">${state === "done" ? "⭐" : state === "cur" ? "▶️" : "🔒"}</text>` +
+        (state === "cur" ? `<text class="me" x="${q[0]}" y="${q[1] - 30}" text-anchor="middle" font-size="34">${S.icon}</text>` : "");
+      const act = () => {
+        if (state === "cur") return pathScreen();
+        n.classList.remove("nope"); void n.getBoundingClientRect(); n.classList.add("nope");
+        if (state === "done") { beep(true); say(C.ui[S.lang || "el"].bravo, S.lang || "el"); } else beep(false);
+      };
+      n.addEventListener("click", act);
+      n.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } });
+      svg.append(n);
+    });
+    wrap.append(svg);
+    if (cur < 9) wrap.append(h("button", { class: "go-btn", "aria-label": "Συνέχεια", onclick: pathScreen }, "▶️ ", S.icon));
+    return wrap;
+  }
+  function oldMenuScreen() {
     setDir(S.lang);
     const p = S.profile.path;
     screen(
@@ -739,6 +853,198 @@
     later(() => say(T.el, "el"), 350);
   }
 
+  /* ---------- Παιχνίδια v0.7: «Τάισε τον Μπρι» (σύρε κομμάτια) και «Δίκαιο μοίρασμα» ---------- */
+  const FEED = [[1, 2], [1, 4], [3, 4], [1, 3], [2, 3], [2, 4], [3, 8], [5, 8], [5, 6]];
+  const feedLine = (a, b, l) => (C.ui[l] || C.ui.el).feed.replace("{f}", fracInline(a, b));
+  function rounds(game) { if (!S.rounds || S.rounds.g !== game || S.rounds.n >= 5) S.rounds = { g: game, n: 0, ok: 0 }; return S.rounds; }
+  function gameDone(again, em) {
+    const r = S.rounds || { n: 5, ok: 0 }; S.rounds = null;
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, em))),
+      h("div", { class: "card center" }, guide("cheer", 110), bi("bravo"),
+        h("div", { class: "starrow", style: "direction:ltr", role: "img", "aria-label": r.ok + " / 5" }, ...[0, 1, 2, 3, 4].map(i => h("span", { class: i < r.ok ? "on" : "" }, "⭐"))),
+        h("div", { class: "row", style: "justify-content:center;margin-top:10px" },
+          h("button", { class: "big", style: "min-width:140px", "aria-label": "Ξανά", onclick: again }, "🔁"),
+          h("button", { class: "big", style: "min-width:140px", "aria-label": "Μενού", onclick: menuScreen }, "🏠"))));
+    confetti(60);
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  function sector(cx, cy, r, t0, t1) {
+    const A = t => t * 2 * Math.PI - Math.PI / 2, large = (t1 - t0) > 0.5 ? 1 : 0;
+    return `M${cx},${cy} L${(cx + r * Math.cos(A(t0))).toFixed(2)},${(cy + r * Math.sin(A(t0))).toFixed(2)} A${r},${r} 0 ${large} 1 ${(cx + r * Math.cos(A(t1))).toFixed(2)},${(cy + r * Math.sin(A(t1))).toFixed(2)} Z`;
+  }
+  // Κομμάτι πίτσας με πεπερόνι
+  function sliceG(cx, cy, r, t0, t1, cls) {
+    const g = document.createElementNS(ns, "g"); g.setAttribute("class", cls || "");
+    const m = (t0 + t1) / 2 * 2 * Math.PI - Math.PI / 2, rr = r * 0.6;
+    g.innerHTML = `<path d="${sector(cx, cy, r, t0, t1)}" fill="#ffd25e" stroke="#c98a2b" stroke-width="3" stroke-linejoin="round"/>` +
+      `<path d="${sector(cx, cy, r, t0, t1)}" fill="none" stroke="#e9a83a" stroke-width="8" stroke-opacity=".55" clip-path="none" transform="translate(0 0)"/>` +
+      `<circle cx="${(cx + rr * Math.cos(m)).toFixed(1)}" cy="${(cy + rr * Math.sin(m)).toFixed(1)}" r="${Math.max(4, r * 0.11)}" fill="#c0392b"/>` +
+      ((t1 - t0) > 0.2 ? `<circle cx="${(cx + r * 0.32 * Math.cos(m + 0.35)).toFixed(1)}" cy="${(cy + r * 0.32 * Math.sin(m + 0.35)).toFixed(1)}" r="${Math.max(3, r * 0.07)}" fill="#3f8a3a"/>` : "");
+    return g;
+  }
+  function feedScreen() {
+    setDir(S.lang);
+    const R = rounds("feed"), lang = S.lang, mother = lang !== "el" ? lang : null, P = S.profile;
+    P.feedN = (P.feedN || 0);
+    const [a, b] = FEED[Math.min(FEED.length - 1, Math.floor(P.feedN / 2) % FEED.length)];
+    const onPlate = new Array(b).fill(false);
+    let tries = 0, done = false;
+    const pizza = document.createElementNS(ns, "svg"), plate = document.createElementNS(ns, "svg");
+    pizza.setAttribute("viewBox", "0 0 140 140"); plate.setAttribute("viewBox", "0 0 140 140");
+    pizza.setAttribute("class", "pz"); plate.setAttribute("class", "pz plate");
+    pizza.setAttribute("aria-label", "Πίτσα"); plate.setAttribute("aria-label", "Πιάτο του Μπρι");
+    const counter = h("div", { class: "pcount", style: "direction:ltr" });
+    const hint = h("div", { class: "hint", hidden: true });
+    function draw() {
+      pizza.innerHTML = `<circle cx="70" cy="70" r="64" fill="#f6e7cf" stroke="#e0c9a6" stroke-width="2" stroke-dasharray="6 6"/>`;
+      plate.innerHTML = `<circle cx="70" cy="70" r="66" fill="#fff" stroke="#c9d3e3" stroke-width="5"/><circle cx="70" cy="70" r="52" fill="none" stroke="#e3e8f2" stroke-width="3"/>`;
+      for (let i = 0; i < b; i++) {
+        const s = sliceG(70, 70, 60, i / b, (i + 1) / b, "slice2");
+        s.setAttribute("tabindex", "0"); s.setAttribute("role", "button");
+        s.setAttribute("aria-label", (onPlate[i] ? "Πάρε πίσω κομμάτι " : "Δώσε κομμάτι ") + (i + 1));
+        s.dataset.i = i;
+        (onPlate[i] ? plate : pizza).append(s);
+        s.addEventListener("pointerdown", e => startDrag(e, i, s));
+        s.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(i); } });
+      }
+      const n = onPlate.filter(Boolean).length;
+      counter.replaceChildren(h("b", null, String(n)), " / " + b);
+    }
+    function toggle(i) {
+      if (done) return;
+      onPlate[i] = !onPlate[i];
+      try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); tone(onPlate[i] ? 560 : 400, 0, 0.08, 0.05, "triangle"); } catch (e) { }
+      draw();
+      const el = (onPlate[i] ? plate : pizza).querySelector(`[data-i="${i}"]`); if (el) el.classList.add("pop");
+    }
+    function startDrag(e, i, s) {
+      if (done) return;
+      e.preventDefault();
+      const sx = e.clientX, sy = e.clientY;
+      const ghost = document.createElementNS(ns, "svg"); ghost.setAttribute("viewBox", "0 0 140 140"); ghost.setAttribute("class", "ghost");
+      ghost.append(s.cloneNode(true)); document.body.append(ghost);
+      const sz = (onPlate[i] ? plate : pizza).getBoundingClientRect().width;
+      ghost.style.width = ghost.style.height = sz + "px";
+      const move = ev => { ghost.style.transform = `translate(${ev.clientX - sz / 2}px,${ev.clientY - sz / 2}px)`; };
+      move(e); s.style.opacity = ".25";
+      const up = ev => {
+        window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+        ghost.remove(); s.style.opacity = "";
+        const moved = Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10;
+        const inRect = (el) => { const r = el.getBoundingClientRect(); return ev.clientX >= r.left - 20 && ev.clientX <= r.right + 20 && ev.clientY >= r.top - 20 && ev.clientY <= r.bottom + 20; };
+        if (!moved) return toggle(i);
+        if (!onPlate[i] && inRect(plate)) toggle(i);
+        else if (onPlate[i] && !inRect(plate)) toggle(i);
+      };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+    }
+    const bri = guide("happy", 92);
+    const give = h("button", { class: "check", "aria-label": "Δώσε στον Μπρι", onclick: async () => {
+      if (done) return;
+      const n = onPlate.filter(Boolean).length;
+      if (n === a) {
+        done = true; R.n++; if (tries === 0) { R.ok++; celebrate(true); } else beep(true);
+        P.feedN++; markDay(); await saveProfile();
+        bri.replaceWith(guide("cheer", 92)); plate.classList.add("eat"); hint.hidden = true;
+        sayList([[C.ui.el.yum, "el"]]);
+        later(() => R.n >= 5 ? gameDone(feedScreen, "😋") : feedScreen(), 1900);
+      } else {
+        tries++; beep(false); give.classList.remove("bad"); void give.offsetWidth; give.classList.add("bad");
+        const key = n < a ? "feedMore" : "feedLess";
+        hint.hidden = false; hint.replaceChildren(bi(key, false), h("p", { style: "margin:4px 0 0;font-size:26px;direction:ltr;text-align:center" }, "🎯 " + a + " / " + b));
+        sayList(mother ? [[C.ui[mother][key], mother], [C.ui.el[key], "el"]] : [[C.ui.el[key], "el"]]);
+      }
+    } }, "🍽️ ✔");
+    const elLine = feedLine(a, b, "el");
+    const bubble = h("div", { class: "bubble big-b" },
+      h("p", { lang: "el", dir: "ltr", html: elLine }),
+      mother ? h("p", { class: "sub", lang: mother, dir: "rtl", html: feedLine(a, b, mother) }) : null);
+    draw();
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "rnd", style: "direction:ltr" }, (R.n + 1) + " / 5"))),
+      h("div", { class: "card" },
+        h("div", { class: "hello" }, bri, bubble,
+          h("div", { class: "col" }, speakBtn(elLine, "el", "Άκουσε"), mother ? speakBtn(feedLine(a, b, mother), mother, "Άκουσε στη μητρική") : null)),
+        h("div", { class: "feed-area" },
+          h("div", { class: "fcol" }, pizza, h("div", { class: "pcount muted" }, "🍕")),
+          h("div", { class: "arrow", "aria-hidden": "true" }, "➜"),
+          h("div", { class: "fcol" }, plate, counter)),
+        hint, give));
+    sayList(mother ? [[elLine, "el"], [feedLine(a, b, mother), mother]] : [[elLine, "el"]]);
+  }
+
+  // «Δίκαιο μοίρασμα»: ποιο σχήμα είναι κομμένο σε ίσα κομμάτια;
+  function cutShape(weights, kind, size) {
+    const svg = document.createElementNS(ns, "svg"); size = size || 104;
+    const tot = weights.reduce((x, y) => x + y, 0);
+    if (kind === "bar") {
+      svg.setAttribute("viewBox", "0 0 160 70"); svg.setAttribute("width", size * 1.3); svg.setAttribute("height", size * 1.3 * 70 / 160);
+      let x = 4, g = "";
+      weights.forEach((w, i) => { const wd = 152 * w / tot; g += `<rect x="${x.toFixed(1)}" y="6" width="${wd.toFixed(1)}" height="58" fill="${i % 2 ? "#a0683f" : "#8d5a3b"}" stroke="#4a2f1f" stroke-width="3"/>`; x += wd; });
+      svg.innerHTML = g;
+    } else {
+      svg.setAttribute("viewBox", "0 0 140 140"); svg.setAttribute("width", size); svg.setAttribute("height", size);
+      let acc = 0;
+      weights.forEach(w => { const t0 = acc / tot; acc += w; svg.append(sliceG(70, 70, 64, t0, acc / tot)); });
+    }
+    svg.setAttribute("aria-hidden", "true");
+    return svg;
+  }
+  function unequal(b, seed) {
+    for (let k = 0; k < 50; k++) {
+      const w = Array.from({ length: b }, (_, i) => 0.45 + ((Math.sin(seed * 97.1 + i * 13.7 + k * 7.3) + 1) / 2) * 1.4);
+      if (Math.max(...w) / Math.min(...w) > 1.7) return w;
+    }
+    return Array.from({ length: b }, (_, i) => i ? 1 : 2.4);
+  }
+  function fairScreen() {
+    setDir(S.lang);
+    const R = rounds("fair"), lang = S.lang, mother = lang !== "el" ? lang : null, P = S.profile;
+    P.fairN = (P.fairN || 0);
+    const bs = [2, 3, 4, 4, 6, 3, 8], b = bs[P.fairN % bs.length], kind = P.fairN % 3 === 2 ? "bar" : "circle";
+    const opts = shuffle([{ ok: true, w: new Array(b).fill(1) }, { ok: false, w: unequal(b, P.fairN + 1) }, { ok: false, w: unequal(b, P.fairN + 7) }], P.fairN * 3 + 1);
+    let answered = false, tries = 0;
+    const q = C.ui.el.fair, qm = mother ? C.ui[mother].fair : null;
+    const btns = opts.map(o => {
+      const btn = h("button", { class: "opt fair", "aria-label": o.ok ? "Σχήμα" : "Σχήμα", onclick: async () => {
+        if (answered) return;
+        if (o.ok) {
+          answered = true; btn.classList.add("ok"); R.n++; if (tries === 0) { R.ok++; celebrate(true); } else beep(true);
+          P.fairN++; markDay(); if (!P.words.includes("isa")) P.words.push("isa"); await saveProfile();
+          btn.append(h("span", { class: "eqtag", lang: "el" }, "✔ " + C.terms.isa.el));
+          sayList(mother ? [[C.terms.isa.el, "el"], [C.terms.isa[mother], mother]] : [[C.terms.isa.el, "el"]]);
+          later(() => R.n >= 5 ? gameDone(fairScreen, "⚖️") : fairScreen(), 1900);
+        } else {
+          tries++; btn.classList.remove("bad"); void btn.offsetWidth; btn.classList.add("bad"); beep(false); btn.disabled = true;
+          sayList(mother ? [[C.ui[mother].again, mother]] : [[C.ui.el.again, "el"]]);
+        }
+      } }, cutShape(o.w, kind, 96));
+      return btn;
+    });
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "rnd", style: "direction:ltr" }, (R.n + 1) + " / 5"))),
+      h("div", { class: "card" },
+        h("div", { class: "hello" }, guide("think", 80),
+          h("div", { class: "bubble big-b" }, h("p", { lang: "el", dir: "ltr" }, q), qm ? h("p", { class: "sub", lang: mother, dir: "rtl" }, qm) : null),
+          h("div", { class: "col" }, speakBtn(q, "el", "Άκουσε"), qm ? speakBtn(qm, mother, "Άκουσε στη μητρική") : null)),
+        h("div", { class: "grid g3", style: "margin-top:12px" }, ...btns)));
+    sayList(mother ? [[qm, mother], [q, "el"]] : [[q, "el"]]);
+  }
+
+  // Όλες οι φράσεις που μπορεί να πει η εφαρμογή (για τα ενσωματωμένα ηχητικά)
+  function allSpeech() {
+    const out = new Map(), add = (tx, l) => { if (!tx) return; const k = l + "/" + recKey(l, tx); if (!out.has(k)) out.set(k, { key: k, lang: l, text: speechText(tx, l) }); };
+    for (const l of ["ar", "fa", "el"]) {
+      add(C.languages[l].greet, l);
+      for (const v of Object.values(C.ui[l])) if (!v.includes("{")) add(v, l);
+      for (const tm of Object.values(C.terms)) { add(tm[l] || tm.el, l); add(FAMILY[l](tm[l] || tm.el), l); }
+      for (const ph of C.phrases.teacher.concat(C.phrases.child)) add(ph[l] || ph.el, l);
+      for (const [a, b] of FEED) add(feedLine(a, b, l), l);
+    }
+    for (const pr of C.problems) { const T = C.templates[pr.type]; add(fill(T.ar, pr, "ar"), "ar"); add(fill(T.fa, pr, "fa"), "fa"); add(fill(T.s2, pr, "el"), "el"); add(fill(T.s3, pr, "el"), "el"); }
+    for (const [a, b] of BUILD) add(`${a} / ${b}`, "el");
+    return [...out.values()];
+  }
+  window.__pmbAllSpeech = allSpeech;
+
   function listenDone() {
     const r = S.lround || { n: 5, ok: 0 }; S.lround = null;
     screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "🎧"))),
@@ -1093,7 +1399,7 @@
   }
 
   /* ---------- Εκκίνηση ---------- */
-  DB.open().then(async () => { REC = new Set((await DB.get("recidx")) || []); langScreen(); });
+  DB.open().then(async () => { REC = new Set((await DB.get("recidx")) || []); await loadBundle(); langScreen(); });
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
     navigator.serviceWorker.register("sw.js").catch(() => { });
   }
