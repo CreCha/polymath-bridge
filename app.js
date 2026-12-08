@@ -211,19 +211,31 @@
   /* ---------- Οδηγός-χαρακτήρας «Μπρι» (πρωτότυπος, SVG) ---------- */
   function guide(mood, size) {
     size = size || 64; mood = mood || "happy";
+    const id = "b" + (++GID);
     const wrap = h("span", { class: "guide " + mood, "aria-hidden": "true" });
-    const mouth = mood === "think" ? '<circle cx="50" cy="66" r="4" fill="#1d3a66"/>'
-      : '<path d="M38 62 Q50 ' + (mood === "cheer" ? 78 : 72) + ' 62 62" stroke="#1d3a66" stroke-width="4" fill="' + (mood === "cheer" ? "#1d3a66" : "none") + '" stroke-linecap="round"/>';
+    const mouth = mood === "think" ? '<ellipse cx="50" cy="67" rx="4" ry="5" fill="#1d3a66"/>'
+      : mood === "cheer" ? '<path d="M37 61 Q50 82 63 61 Z" fill="#1d3a66"/><path d="M43 70 Q50 76 57 70" fill="#ff7a8a"/>'
+      : '<path d="M38 62 Q50 73 62 62" stroke="#1d3a66" stroke-width="4" fill="none" stroke-linecap="round"/>';
     const arms = mood === "cheer"
-      ? '<path d="M18 52 L6 30" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/><path d="M82 52 L94 30" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/><text x="78" y="18" font-size="16">✨</text>'
-      : '<path d="M18 60 L8 70" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/><path d="M82 60 L92 70" stroke="#d9702a" stroke-width="7" stroke-linecap="round"/>';
-    wrap.innerHTML = `<svg viewBox="0 0 100 100" width="${size}" height="${size}">${arms}
-      <path d="M14 86 Q14 22 50 22 Q86 22 86 86 Z" fill="#e8892f" stroke="#d9702a" stroke-width="3"/>
-      <path d="M26 86 Q26 54 50 54 Q74 54 74 86" fill="#fff1e4"/>
-      <path d="M30 38 Q38 32 46 38" stroke="#1d3a66" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M54 38 Q62 32 70 38" stroke="#1d3a66" stroke-width="3" fill="none" stroke-linecap="round"/>
-      <circle cx="38" cy="46" r="7" fill="#fff"/><circle cx="62" cy="46" r="7" fill="#fff"/>
-      <circle cx="${mood === "think" ? 36 : 39}" cy="${mood === "think" ? 44 : 47}" r="3.5" fill="#1d3a66"/><circle cx="${mood === "think" ? 60 : 63}" cy="${mood === "think" ? 44 : 47}" r="3.5" fill="#1d3a66"/>
-      ${mouth}<circle cx="28" cy="58" r="4" fill="#f4a3a3" opacity=".7"/><circle cx="72" cy="58" r="4" fill="#f4a3a3" opacity=".7"/></svg>`;
+      ? `<path d="M20 54 Q8 44 7 28" stroke="url(#${id}a)" stroke-width="9" stroke-linecap="round" fill="none"/><path d="M80 54 Q92 44 93 28" stroke="url(#${id}a)" stroke-width="9" stroke-linecap="round" fill="none"/><text x="80" y="16" font-size="15">✨</text><text x="2" y="18" font-size="11">⭐</text>`
+      : mood === "think" ? `<path d="M20 62 L10 72" stroke="url(#${id}a)" stroke-width="9" stroke-linecap="round"/><path d="M80 60 Q90 52 70 50" stroke="url(#${id}a)" stroke-width="9" stroke-linecap="round" fill="none"/>`
+      : `<path d="M20 62 L9 70" stroke="url(#${id}a)" stroke-width="9" stroke-linecap="round"/><path d="M80 62 L91 70" stroke="url(#${id}a)" stroke-width="9" stroke-linecap="round"/>`;
+    const px = mood === "think" ? -2 : 1, py = mood === "think" ? -2 : 1;
+    wrap.innerHTML = `<svg viewBox="0 0 100 100" width="${size}" height="${size}"><defs>
+      <radialGradient id="${id}g" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#ffb55e"/><stop offset=".6" stop-color="#ee8a2e"/><stop offset="1" stop-color="#cf6516"/></radialGradient>
+      <linearGradient id="${id}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f39a40"/><stop offset="1" stop-color="#d06a1c"/></linearGradient></defs>
+      <ellipse cx="50" cy="93" rx="30" ry="4.5" fill="#1d3a66" opacity=".15"/>
+      ${arms}
+      <ellipse cx="37" cy="88" rx="9" ry="5" fill="#cf6516"/><ellipse cx="63" cy="88" rx="9" ry="5" fill="#cf6516"/>
+      <path d="M14 86 Q12 20 50 18 Q88 20 86 86 Q50 92 14 86 Z" fill="url(#${id}g)" stroke="#c45f15" stroke-width="2.5"/>
+      <path d="M34 22 Q36 8 46 14" stroke="#cf6516" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M27 86 Q26 55 50 53 Q74 55 73 86 Q50 90 27 86 Z" fill="#fff4e8"/>
+      <path d="M26 32 Q24 26 32 24" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".55"/>
+      <path d="M29 37 Q37 31 45 36" stroke="#1d3a66" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M55 36 Q63 31 71 37" stroke="#1d3a66" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <circle cx="38" cy="46" r="8.5" fill="#fff" stroke="#e0e6f0"/><circle cx="62" cy="46" r="8.5" fill="#fff" stroke="#e0e6f0"/>
+      <circle cx="${38 + px}" cy="${46 + py}" r="4.5" fill="#1d3a66"/><circle cx="${62 + px}" cy="${46 + py}" r="4.5" fill="#1d3a66"/>
+      <circle cx="${39.5 + px}" cy="${44.5 + py}" r="1.6" fill="#fff"/><circle cx="${63.5 + px}" cy="${44.5 + py}" r="1.6" fill="#fff"/>
+      ${mouth}<ellipse cx="26" cy="58" rx="5" ry="3.5" fill="#ff8f9a" opacity=".6"/><ellipse cx="74" cy="58" rx="5" ry="3.5" fill="#ff8f9a" opacity=".6"/></svg>`;
     return wrap;
   }
   // Φύλλο ανατροφοδότησης στο κάτω μέρος (άμεσο, με ήχο και χαρακτήρα)
@@ -268,38 +280,57 @@
 
   /* ---------- Σχήματα (SVG) ---------- */
   const FILL = "#e8892f", EMPTY = "#fff", STROKE = "#55607a";
+  // Σχήματα με «γλυκιά» εμφάνιση: πίτσα με τυρί/πεπερόνι, σοκολάτα με ανάγλυφα κομμάτια
+  let GID = 0;
   function shapeSVG(kind, a, b, size) {
     size = size || 150;
-    const ns = "http://www.w3.org/2000/svg";
+    const ns = "http://www.w3.org/2000/svg", id = "g" + (++GID);
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", a + " / " + b);
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", a + " / " + b); svg.setAttribute("class", "shape");
     if (kind === "circle") {
-      svg.setAttribute("viewBox", "0 0 120 120"); svg.setAttribute("width", size); svg.setAttribute("height", size);
-      const cx = 60, cy = 60, r = 54;
-      if (b === 1) {
-        const c = document.createElementNS(ns, "circle");
-        c.setAttribute("cx", cx); c.setAttribute("cy", cy); c.setAttribute("r", r);
-        c.setAttribute("fill", a ? FILL : EMPTY); c.setAttribute("stroke", STROKE); c.setAttribute("stroke-width", 2); svg.append(c);
+      svg.setAttribute("viewBox", "0 0 130 130"); svg.setAttribute("width", size); svg.setAttribute("height", size);
+      const cx = 65, cy = 62, r = 54;
+      let g = `<defs>
+        <radialGradient id="${id}f" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#ffc861"/><stop offset=".65" stop-color="#f29a38"/><stop offset="1" stop-color="#d96f1f"/></radialGradient>
+        <radialGradient id="${id}e" cx="40%" cy="35%" r="80%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef1f7"/></radialGradient>
+      </defs>
+      <ellipse cx="${cx}" cy="${cy + r + 6}" rx="${r * 0.8}" ry="6" fill="#1d3a66" opacity=".12"/>
+      <circle cx="${cx}" cy="${cy}" r="${r + 5}" fill="#fff" stroke="#d8dfeb" stroke-width="2"/>`;
+      const A = t => t * 2 * Math.PI - Math.PI / 2, P = (rr, tt) => `${(cx + rr * Math.cos(A(tt))).toFixed(2)},${(cy + rr * Math.sin(A(tt))).toFixed(2)}`;
+      for (let i = 0; i < b; i++) {
+        const t0 = i / b, t1 = (i + 1) / b, on = i < a, large = (t1 - t0) > 0.5 ? 1 : 0;
+        const d = b === 1 ? `M${cx - r},${cy} a${r},${r} 0 1 0 ${2 * r},0 a${r},${r} 0 1 0 ${-2 * r},0` : `M${cx},${cy} L${P(r, t0)} A${r},${r} 0 ${large} 1 ${P(r, t1)} Z`;
+        g += `<path d="${d}" fill="url(#${id}${on ? "f" : "e"})" stroke="${on ? "#b8561a" : "#b9c3d6"}" stroke-width="2.2" stroke-linejoin="round"/>`;
+        if (on) {
+          const m = (t0 + t1) / 2, span = t1 - t0;
+          g += `<path d="M${P(r - 4, t0 + span * 0.08)} A${r - 4},${r - 4} 0 0 1 ${P(r - 4, t1 - span * 0.08)}" stroke="#c4621f" stroke-width="5" fill="none" stroke-linecap="round" opacity=".55"/>`;
+          g += `<circle cx="${P(r * 0.58, m).split(",")[0]}" cy="${P(r * 0.58, m).split(",")[1]}" r="${Math.max(3.5, Math.min(7, 26 / b))}" fill="#c0392b"/>`;
+          if (span >= 0.2) g += `<circle cx="${P(r * 0.3, m + span * 0.18).split(",")[0]}" cy="${P(r * 0.3, m + span * 0.18).split(",")[1]}" r="3" fill="#fff3c4" opacity=".9"/>`;
+        }
       }
-      for (let i = 0; i < b && b > 1; i++) {
-        const t0 = (i / b) * 2 * Math.PI - Math.PI / 2, t1 = ((i + 1) / b) * 2 * Math.PI - Math.PI / 2;
-        const p = document.createElementNS(ns, "path");
-        const large = (t1 - t0) > Math.PI ? 1 : 0;
-        p.setAttribute("d", `M${cx},${cy} L${cx + r * Math.cos(t0)},${cy + r * Math.sin(t0)} A${r},${r} 0 ${large} 1 ${cx + r * Math.cos(t1)},${cy + r * Math.sin(t1)} Z`);
-        p.setAttribute("fill", i < a ? FILL : EMPTY); p.setAttribute("stroke", STROKE); p.setAttribute("stroke-width", 2);
-        svg.append(p);
-      }
+      g += `<path d="M${cx - r * 0.62},${cy - r * 0.55} A${r * 0.85},${r * 0.85} 0 0 1 ${cx + r * 0.1},${cy - r * 0.86}" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".45"/>`;
+      svg.innerHTML = g;
     } else {
-      const rows = b === 8 || b === 6 ? 2 : 1, cols = b / rows, cw = 34, ch = 34;
-      const W = cols * cw + 4, H = rows * ch + 4;
+      const rows = b === 8 || b === 6 ? 2 : 1, cols = b / rows, cw = 34, ch = 34, pad = 4;
+      const W = cols * cw + pad * 2, H = rows * ch + pad * 2 + 6;
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", Math.min(size * 1.4, W * 1.6)); svg.setAttribute("height", Math.min(size * 1.4, W * 1.6) * H / W);
+      let g = `<defs>
+        <linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5714d"/><stop offset="1" stop-color="#6f4429"/></linearGradient>
+        <linearGradient id="${id}e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffaf4"/><stop offset="1" stop-color="#efe3d6"/></linearGradient>
+        <clipPath id="${id}c"><rect x="${pad}" y="${pad}" width="${cols * cw}" height="${rows * ch}" rx="7"/></clipPath>
+      </defs>
+      <rect x="${pad + 3}" y="${pad + 5}" width="${cols * cw}" height="${rows * ch}" rx="8" fill="#1d3a66" opacity=".13"/>
+      <g clip-path="url(#${id}c)">`;
       let k = 0;
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const rc = document.createElementNS(ns, "rect");
-        rc.setAttribute("x", 2 + c * cw); rc.setAttribute("y", 2 + r * ch); rc.setAttribute("width", cw); rc.setAttribute("height", ch);
-        rc.setAttribute("fill", k < a ? "#8d5a3b" : "#f3e7dc"); rc.setAttribute("stroke", "#4a2f1f"); rc.setAttribute("stroke-width", 2);
-        svg.append(rc); k++;
+        const x = pad + c * cw, y = pad + r * ch, on = k < a;
+        g += `<rect x="${x}" y="${y}" width="${cw}" height="${ch}" fill="url(#${id}${on ? "f" : "e"})" stroke="${on ? "#3e2514" : "#c9b8a6"}" stroke-width="2.4"/>`;
+        g += `<rect x="${x + 6}" y="${y + 6}" width="${cw - 12}" height="${ch - 12}" rx="3" fill="none" stroke="${on ? "#c08a62" : "#fff"}" stroke-width="2.2" opacity="${on ? 0.8 : 1}"/>`;
+        if (on) g += `<path d="M${x + 7} ${y + 9} h${cw - 18}" stroke="#e2b28c" stroke-width="2" stroke-linecap="round" opacity=".7"/>`;
+        k++;
       }
+      g += `</g><rect x="${pad}" y="${pad}" width="${cols * cw}" height="${rows * ch}" rx="7" fill="none" stroke="#3e2514" stroke-width="3"/>`;
+      svg.innerHTML = g;
     }
     return svg;
   }
@@ -662,14 +693,18 @@
       grid.append(btn);
     }
 
-    const tipBtn = h("button", { class: "tip-btn", "aria-label": "Συμβουλή: παρόμοιο παράδειγμα", onclick: () => tipBox(pr) }, "💡");
+    const HELP = { el: "Βοήθεια", ar: "مساعدة", fa: "کمک" };
+    const tipBtn = h("button", { class: "help-btn", "aria-label": "Βοήθεια: παρόμοιο λυμένο παράδειγμα", onclick: () => { tipBtn.classList.remove("nudge"); tipBox(pr); } },
+      h("span", { class: "bulb" }, "💡"), h("span", { class: "hl" }, h("b", { lang: "el" }, HELP.el), S.lang !== "el" ? h("small", { lang: S.lang, dir: "rtl" }, HELP[S.lang]) : null), h("span", { class: "q" }, "?"));
+    // Αν το παιδί δεν απαντήσει σε 12 δευτ., η βοήθεια «κουνιέται» για να τη δει
+    later(() => { if (tipBtn.isConnected) tipBtn.classList.add("nudge"); }, 12000);
     const total = C.problems.length;
     screen(
       topBar(() => { closeSheet(); menuScreen(); }, h("div", { class: "row" }, starsChip(), stageDots(stage))),
       h("div", { class: "row", style: "margin:2px 0 12px;flex-wrap:nowrap" }, guide("happy", 52),
         h("div", { class: "lesson", role: "progressbar", "aria-label": "Μάθημα", "aria-valuemin": 0, "aria-valuemax": LESSON, "aria-valuenow": (S.lesson && S.lesson.n) || 0 }, h("i", { style: `width:${(((S.lesson && S.lesson.n) || 0) / LESSON) * 100}%` })),
-        h("span", { class: "muted", style: "direction:ltr" }, ((S.lesson && S.lesson.n) || 0) + " / " + LESSON), tipBtn),
-      h("div", { class: "card" }, textBlock, pic, grid)
+        h("span", { class: "muted", style: "direction:ltr" }, ((S.lesson && S.lesson.n) || 0) + " / " + LESSON)),
+      h("div", { class: "card" }, textBlock, pic, h("div", { class: "help-row" }, tipBtn), grid)
     );
   }
   /* ---------- 💡 Συμβουλή: λυμένο παρόμοιο παράδειγμα (άλλοι αριθμοί, ίδιος τρόπος σκέψης) ---------- */
