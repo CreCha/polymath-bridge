@@ -7,6 +7,9 @@
 <title>PolyMath-Bridge</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="only light">
+<meta name="theme-color" content="#eef6fd">
+<meta name="darkreader-lock">
 <style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#1b2740;--muted:#55607a;--accent:#1d3a66;--accent-2:#e7eef9;--orange:#d9702a;--orange-2:#fff1e4;--sky:#8db4e0;--ok:#2e7d32;--ok-bg:#e8f5e9;--bad:#b3261e;--bad-bg:#fdecea;--fill:#e8892f;--line:#d6dce8;--radius:20px}
 *{box-sizing:border-box}
@@ -208,6 +211,9 @@ body{background:radial-gradient(circle at 10% 0%,#dff1ff 0,transparent 40%),radi
 .opt.fair{padding:6px;min-width:0}.opt.fair svg{max-width:100%;height:auto}
 .hello .bubble{min-width:0}
 @media (max-width:480px){.bubble.big-b p:first-child{font-size:19px}.hello .guide svg{width:60px;height:60px}}
+:root{color-scheme:only light}
+/* Σκοτεινή λειτουργία κινητού: κρατάμε τα ίδια φωτεινά χρώματα (ο Samsung Internet σέβεται σελίδες που ορίζουν δικό τους θέμα) */
+@media (prefers-color-scheme:dark){:root{color-scheme:only light}html,body{background-color:#eef6fd;color:#1b2740}.card,.big,.opt,.tool,.icon-btn,.small-btn,.bubble{background-color:#fff;color:#1b2740}}
 </style>
 </head>
 <body>
