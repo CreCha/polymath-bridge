@@ -385,7 +385,8 @@
       ["g-pizza", "Φτιάξε το κλάσμα", "🍕", "½ · ¾", buildScreen],
       ["g-feed", "Τάισε τον Μπρι", "😋", "🍕 → 🍽️", feedScreen],
       ["g-fair", "Δίκαιο μοίρασμα", "⚖️", "🍕 = 🍕", fairScreen],
-      ["g-listen", "Άκου και βρες", "🎧", "👂 → 👆", listenScreen]];
+      ["g-listen", "Άκου και βρες", "🎧", "👂 → 👆", listenScreen],
+      ["g-duel", "Μονομαχία", "⚔️", "🧒 vs 🤖", duelMenu]];
     const tools = [
       ["Τετράδιο λέξεων", "📒", wordsScreen, String(S.profile.words.length)],
       ["Γέφυρα επικοινωνίας", "💬", () => talkScreen("child")],
@@ -647,7 +648,11 @@
         btn.classList.remove("bad"); void btn.offsetWidth; btn.classList.add(ok ? "ok" : "bad"); beep(ok);
         const wasFirst = first;
         if (ok && first) celebrate(true);
-        if (first) { first = false; const before = S.profile.words.length; recordAnswer(ok, pr); markDay(); lessonCount(ok, S.profile.words.slice(before)); await saveProfile(); }
+        if (first) {
+          first = false; const before = S.profile.words.length; recordAnswer(ok, pr); markDay(); lessonCount(ok, S.profile.words.slice(before));
+          S.lesson.log = S.lesson.log || []; S.lesson.log.push({ pr, ok, pick: o.k === "eq" ? "=" : o.f.join("/") });
+          await saveProfile();
+        }
         if (ok) {
           solved = true;
           const learned = termsFor(pr).slice(0, 2).map(tid => C.terms[tid]).filter(Boolean);
@@ -657,15 +662,87 @@
       grid.append(btn);
     }
 
+    const tipBtn = h("button", { class: "tip-btn", "aria-label": "Συμβουλή: παρόμοιο παράδειγμα", onclick: () => tipBox(pr) }, "💡");
     const total = C.problems.length;
     screen(
       topBar(() => { closeSheet(); menuScreen(); }, h("div", { class: "row" }, starsChip(), stageDots(stage))),
       h("div", { class: "row", style: "margin:2px 0 12px;flex-wrap:nowrap" }, guide("happy", 52),
         h("div", { class: "lesson", role: "progressbar", "aria-label": "Μάθημα", "aria-valuemin": 0, "aria-valuemax": LESSON, "aria-valuenow": (S.lesson && S.lesson.n) || 0 }, h("i", { style: `width:${(((S.lesson && S.lesson.n) || 0) / LESSON) * 100}%` })),
-        h("span", { class: "muted", style: "direction:ltr" }, ((S.lesson && S.lesson.n) || 0) + " / " + LESSON)),
+        h("span", { class: "muted", style: "direction:ltr" }, ((S.lesson && S.lesson.n) || 0) + " / " + LESSON), tipBtn),
       h("div", { class: "card" }, textBlock, pic, grid)
     );
   }
+  /* ---------- 💡 Συμβουλή: λυμένο παρόμοιο παράδειγμα (άλλοι αριθμοί, ίδιος τρόπος σκέψης) ---------- */
+  function similar(pr) {
+    const pairs = [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [2, 5], [3, 6], [5, 8]];
+    const ok = pairs.filter(([a, b]) => !(a === pr.a && b === pr.b) && !(a === pr.c && b === pr.d));
+    const k = (pr.a * 7 + pr.b * 3) % ok.length, [a, b] = ok[k];
+    if (pr.type !== "compare") return { a, b };
+    let [c, d] = ok[(k + 3) % ok.length]; if (Math.abs(a / b - c / d) < 1e-9) [c, d] = ok[(k + 4) % ok.length];
+    return { a, b, c, d };
+  }
+  function tipLine(key) {
+    const lang = S.lang || "el", m = lang !== "el" ? lang : null;
+    return h("div", { class: "tipline" },
+      h("div", { style: "flex:1" }, h("p", { lang: "el", dir: "ltr" }, C.ui.el[key]), m ? h("p", { class: "sub", lang: m, dir: "rtl" }, C.ui[m][key]) : null),
+      h("div", { class: "col" }, speakBtn(C.ui.el[key], "el", "Άκουσε"), m ? speakBtn(C.ui[m][key], m, "Άκουσε στη μητρική") : null));
+  }
+  function tipBox(pr) {
+    document.querySelectorAll(".tipbox").forEach(x => x.remove());
+    const kind = C.objects[pr.obj].shape, s = similar(pr), lang = S.lang || "el", m = lang !== "el" ? lang : null;
+    let body;
+    if (pr.type === "compare") {
+      const big = s.a / s.b > s.c / s.d ? 0 : 1;
+      body = h("div", null,
+        h("div", { class: "row tipshapes", dir: "ltr" },
+          h("div", { class: "tcol" + (big === 0 ? " win" : "") }, shapeSVG(kind, s.a, s.b, 96), fracEl(s.a, s.b), big === 0 ? h("b", null, "👑") : null),
+          h("div", { class: "tcol" + (big === 1 ? " win" : "") }, shapeSVG(kind, s.c, s.d, 96), fracEl(s.c, s.d), big === 1 ? h("b", null, "👑") : null)),
+        tipLine("tipCmp"));
+      later(() => sayList(m ? [[C.ui[m].tipCmp, m], [C.ui.el.tipCmp, "el"]] : [[C.ui.el.tipCmp, "el"]]), 200);
+    } else {
+      body = h("div", null,
+        h("div", { class: "row tipshapes", dir: "ltr" }, shapeSVG(kind, s.a, s.b, 120),
+          h("div", { class: "steps" },
+            h("div", { class: "st st1" }, h("span", { class: "dot on" }), " × " + s.a, " ➜ ", h("b", null, "⬆")),
+            h("div", { class: "st st2" }, h("span", { class: "dot" }), h("span", { class: "dot on" }), " × " + s.b, " ➜ ", h("b", null, "⬇")),
+            h("div", { class: "st st3" }, "= ", fracEl(s.a, s.b)))),
+        pr.type === "shade" ? tipLine("tipShade") : null,
+        tipLine("tip1"), tipLine("tip2"));
+      const ks = pr.type === "shade" ? ["tipShade", "tip1", "tip2"] : ["tip1", "tip2"];
+      later(() => sayList(ks.flatMap(k => m ? [[C.ui[m][k], m], [C.ui.el[k], "el"]] : [[C.ui.el[k], "el"]])), 200);
+    }
+    const close = () => { stopSound(); box.remove(); };
+    const box = h("div", { class: "tipbox", role: "dialog", "aria-label": "Συμβουλή" },
+      h("div", { class: "tipcard" },
+        h("div", { class: "row", style: "justify-content:space-between;flex-wrap:nowrap" }, h("span", { style: "font-size:34px" }, "💡"), guide("happy", 56),
+          h("button", { class: "icon-btn", "aria-label": "Κλείσιμο", onclick: close }, "✖️")),
+        body,
+        h("button", { class: "check", style: "margin-top:10px", "aria-label": "Κατάλαβα", onclick: close }, "👍")));
+    document.body.append(box);
+  }
+  /* ---------- 📋 Οι απαντήσεις στο τέλος ---------- */
+  function reviewPic(pr) {
+    const kind = C.objects[pr.obj].shape;
+    if (pr.type === "compare") return h("span", { class: "row", style: "gap:4px;flex-wrap:nowrap" }, shapeSVG(kind, pr.a, pr.b, 42), shapeSVG(kind, pr.c, pr.d, 42));
+    return shapeSVG(kind, pr.a, pr.b, 50);
+  }
+  function reviewAns(pr) {
+    if (pr.type !== "compare") return fracEl(pr.a, pr.b);
+    const v1 = pr.a / pr.b, v2 = pr.c / pr.d;
+    if (Math.abs(v1 - v2) < 1e-9) return h("span", { class: "row", style: "gap:4px;direction:ltr" }, fracEl(pr.a, pr.b), " = ", fracEl(pr.c, pr.d));
+    const [x, y] = v1 > v2 ? [[pr.a, pr.b], [pr.c, pr.d]] : [[pr.c, pr.d], [pr.a, pr.b]];
+    return h("span", { class: "row", style: "gap:4px;direction:ltr" }, fracEl(x[0], x[1]), " > ", fracEl(y[0], y[1]));
+  }
+  function reviewList(items, extraCol) {
+    if (!items.length) return null;
+    return h("details", { class: "review", open: true },
+      h("summary", null, "📋 ", bi("review", false)),
+      h("ol", { dir: "ltr" }, ...items.map((it, i) => h("li", null,
+        h("span", { class: "rn" }, String(i + 1)), h("span", { class: "rp" }, it.pic), h("span", { class: "ra" }, it.ans),
+        it.who !== undefined ? h("span", { class: "rk w" }, it.who) : h("span", { class: "rk " + (it.ok ? "y" : "n"), "aria-label": it.ok ? "σωστό" : "λάθος" }, it.ok ? "✔" : "✖"),
+        extraCol ? h("span", { class: "rk " + (it.bot ? "y" : "n"), "aria-label": "ρομπότ " + (it.bot ? "σωστό" : "λάθος") }, "🤖", it.bot ? "✔" : "✖") : null))));
+  }
+
   function termsFor(pr) {
     const t = C.templates[pr.type].terms.slice();
     const b = pr.b; if (b === 2) t.unshift("miso"); if (b === 3) t.unshift("trito"); if (b === 4) t.unshift("tetarto");
@@ -716,6 +793,7 @@
           h("div", { class: "stat" }, h("b", { style: "direction:ltr" }, L.ok + " / " + L.n), h("span", { class: "muted" }, "σωστά")),
           h("div", { class: "stat" }, h("b", null, "📒 " + L.words.length), h("span", { class: "muted" }, "νέες λέξεις"))),
         L.words.length ? h("div", { class: "row", style: "justify-content:center" }, ...L.words.map(id => C.terms[id]).filter(Boolean).slice(0, 6).map(tm => h("button", { class: "chip", lang: "el", onclick: () => say(tm.el, "el") }, "🔊 ", tm.el))) : null,
+        reviewList((L.log || []).map(x => ({ pic: reviewPic(x.pr), ans: reviewAns(x.pr), ok: x.ok }))),
         bi("newSticker", false),
         h("span", { class: "sticker-new", role: "img", "aria-label": "Αυτοκόλλητο " + st }, st),
         h("div", { class: "row", style: "justify-content:center;margin-top:12px" },
@@ -856,7 +934,7 @@
   /* ---------- Παιχνίδια v0.7: «Τάισε τον Μπρι» (σύρε κομμάτια) και «Δίκαιο μοίρασμα» ---------- */
   const FEED = [[1, 2], [1, 4], [3, 4], [1, 3], [2, 3], [2, 4], [3, 8], [5, 8], [5, 6]];
   const feedLine = (a, b, l) => (C.ui[l] || C.ui.el).feed.replace("{f}", fracInline(a, b));
-  function rounds(game) { if (!S.rounds || S.rounds.g !== game || S.rounds.n >= 5) S.rounds = { g: game, n: 0, ok: 0 }; return S.rounds; }
+  function rounds(game) { if (!S.rounds || S.rounds.g !== game || S.rounds.n >= 5) S.rounds = { g: game, n: 0, ok: 0, log: [] }; return S.rounds; }
   function gameDone(again, em) {
     const r = S.rounds || { n: 5, ok: 0 }; S.rounds = null;
     screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, em))),
@@ -864,7 +942,8 @@
         h("div", { class: "starrow", style: "direction:ltr", role: "img", "aria-label": r.ok + " / 5" }, ...[0, 1, 2, 3, 4].map(i => h("span", { class: i < r.ok ? "on" : "" }, "⭐"))),
         h("div", { class: "row", style: "justify-content:center;margin-top:10px" },
           h("button", { class: "big", style: "min-width:140px", "aria-label": "Ξανά", onclick: again }, "🔁"),
-          h("button", { class: "big", style: "min-width:140px", "aria-label": "Μενού", onclick: menuScreen }, "🏠"))));
+          h("button", { class: "big", style: "min-width:140px", "aria-label": "Μενού", onclick: menuScreen }, "🏠")),
+        reviewList(r.log || [])));
     confetti(60);
   }
   const ns = "http://www.w3.org/2000/svg";
@@ -944,6 +1023,7 @@
       const n = onPlate.filter(Boolean).length;
       if (n === a) {
         done = true; R.n++; if (tries === 0) { R.ok++; celebrate(true); } else beep(true);
+        R.log.push({ pic: shapeSVG("circle", a, b, 46), ans: fracEl(a, b), ok: tries === 0 });
         P.feedN++; markDay(); await saveProfile();
         bri.replaceWith(guide("cheer", 92)); plate.classList.add("eat"); hint.hidden = true;
         sayList([[C.ui.el.yum, "el"]]);
@@ -1009,6 +1089,7 @@
         if (answered) return;
         if (o.ok) {
           answered = true; btn.classList.add("ok"); R.n++; if (tries === 0) { R.ok++; celebrate(true); } else beep(true);
+          R.log.push({ pic: cutShape(o.w, kind, 46), ans: h("span", { lang: "el" }, "= " + C.terms.isa.el), ok: tries === 0 });
           P.fairN++; markDay(); if (!P.words.includes("isa")) P.words.push("isa"); await saveProfile();
           btn.append(h("span", { class: "eqtag", lang: "el" }, "✔ " + C.terms.isa.el));
           sayList(mother ? [[C.terms.isa.el, "el"], [C.terms.isa[mother], mother]] : [[C.terms.isa.el, "el"]]);
@@ -1027,6 +1108,141 @@
           h("div", { class: "col" }, speakBtn(q, "el", "Άκουσε"), qm ? speakBtn(qm, mother, "Άκουσε στη μητρική") : null)),
         h("div", { class: "grid g3", style: "margin-top:12px" }, ...btns)));
     sayList(mother ? [[qm, mother], [q, "el"]] : [[q, "el"]]);
+  }
+
+  /* ---------- ⚔️ Μονομαχία: με τον υπολογιστή (3 επίπεδα) ή 2 παίκτες στην ίδια συσκευή ---------- */
+  const DUEL_N = 10;
+  const BOT = { easy: { em: "🐢", min: 4, max: 5, t: [5200, 7500] }, mid: { em: "🐇", min: 6, max: 7, t: [3600, 5200] }, hard: { em: "🦅", min: 8, max: 10, t: [2200, 3600] } };
+  function duelQuestions(seed) {
+    let s = seed || Date.now() % 100000; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    const bs = [2, 3, 4, 4, 5, 6, 8, 3, 4, 6], out = [];
+    for (let i = 0; i < DUEL_N; i++) {
+      const b = bs[Math.floor(rnd() * bs.length)], a = 1 + Math.floor(rnd() * (b - 1));
+      const kind = rnd() < 0.5 ? "circle" : "rect";
+      const cand = [[a, b], [b - a, b], [a < b - 1 ? a + 1 : a - 1, b], [a, b < 8 ? b + 1 : b - 1], [b, a + b]];
+      const seen = new Set(), opts = [];
+      for (const c of cand) { const k = c.join("/"); if (c[0] > 0 && c[0] <= c[1] && !seen.has(k) && opts.length < 3) { seen.add(k); opts.push(c); } }
+      out.push({ a, b, kind, opts: shuffle(opts, i * 5 + b) });
+    }
+    return out;
+  }
+  function duelMenu() {
+    setDir(S.lang);
+    const st = S.profile.duel || { w: 0, l: 0, d: 0 };
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "⚔️"))),
+      h("div", { class: "card center" },
+        h("div", { class: "vs-head", dir: "ltr" }, h("span", null, S.icon), h("b", null, "VS"), h("span", null, "🤖")),
+        h("div", { class: "grid g3", style: "margin:14px 0" }, ...Object.entries(BOT).map(([k, B], i) =>
+          h("button", { class: "big lvl lvl" + i, "aria-label": "Ρομπότ " + ["εύκολο", "μεσαίο", "δύσκολο"][i], onclick: () => duelBot(k) },
+            h("span", { class: "emoji" }, "🤖" + B.em), h("span", { class: "lbl", style: "direction:ltr" }, "★".repeat(i + 1))))),
+        h("button", { class: "big two", style: "width:100%", "aria-label": "Δύο παίκτες στην ίδια συσκευή", onclick: duelTwo },
+          h("span", { class: "emoji" }, "🧒📱🧒"), h("span", { class: "lbl", style: "direction:ltr" }, "1 vs 1")),
+        h("p", { class: "muted", style: "direction:ltr;margin-top:12px" }, "🏆 " + st.w + " · 🤝 " + st.d + " · 🤖 " + st.l)));
+  }
+  function duelBot(level) {
+    setDir(null);
+    const B = BOT[level], Q = duelQuestions(), lang = S.lang, m = lang !== "el" ? lang : null;
+    const nOk = B.min + Math.floor(Math.random() * (B.max - B.min + 1));
+    const botOk = shuffle(Array.from({ length: DUEL_N }, (_, i) => i < nOk), Date.now() % 997);
+    let i = 0, me = 0, bot = 0; const log = [];
+    const tok0 = SCREEN;
+    function round() {
+      const q = Q[i]; let mine = null, botDone = false, botRight = botOk[i];
+      const sb = h("div", { class: "score", dir: "ltr" },
+        h("span", { class: "pl" }, S.icon, h("b", null, String(me))), h("span", { class: "qn" }, (i + 1) + " / " + DUEL_N),
+        h("span", { class: "pl" }, h("b", null, String(bot)), "🤖" + B.em));
+      const botBox = h("div", { class: "botbox thinking", dir: "ltr" }, "🤖 ", h("span", { class: "dots" }, "💭"));
+      const btns = q.opts.map(f => h("button", { class: "opt", "aria-label": f.join(" / "), onclick: () => pick(f, btn(f)) }, fracEl(f[0], f[1])));
+      const btn = f => btns[q.opts.indexOf(f)];
+      function maybeNext() {
+        if (mine === null || !botDone) return;
+        btns.forEach((b2, k) => { if (q.opts[k][0] === q.a && q.opts[k][1] === q.b) b2.classList.add("ok"); });
+        log.push({ pic: shapeSVG(q.kind, q.a, q.b, 46), ans: fracEl(q.a, q.b), ok: mine, bot: botRight });
+        sb.replaceWith(h("div", { class: "score", dir: "ltr" }, h("span", { class: "pl" }, S.icon, h("b", null, String(me))), h("span", { class: "qn" }, (i + 1) + " / " + DUEL_N), h("span", { class: "pl" }, h("b", null, String(bot)), "🤖" + B.em)));
+        later(() => { i++; i < DUEL_N ? round() : finish(); }, 1300);
+      }
+      function pick(f, b2) {
+        if (mine !== null) return;
+        mine = f[0] === q.a && f[1] === q.b; if (mine) me++;
+        b2.classList.add(mine ? "ok" : "bad"); beep(mine); btns.forEach(x => x.disabled = true);
+        maybeNext();
+      }
+      const t = B.t[0] + Math.random() * (B.t[1] - B.t[0]);
+      later(() => {
+        botDone = true; if (botRight) bot++;
+        botBox.classList.remove("thinking"); botBox.classList.add(botRight ? "y" : "n");
+        botBox.replaceChildren("🤖 ", botRight ? "✔" : "✖");
+        maybeNext();
+      }, t);
+      screen(topBar(duelMenu, h("div", { class: "row" }, h("span", { class: "emoji" }, "⚔️"))),
+        sb,
+        h("div", { class: "card" },
+          h("div", { class: "row", style: "justify-content:space-between;flex-wrap:nowrap" },
+            h("div", { class: "row" }, speakBtn(C.ui.el.duelQ, "el", "Άκουσε"), m ? speakBtn(C.ui[m].duelQ, m, "Άκουσε στη μητρική") : null), botBox),
+          h("div", { class: "pic" }, shapeSVG(q.kind, q.a, q.b, 150)),
+          h("div", { class: "grid g3", dir: "ltr" }, ...btns)));
+      if (i === 0) sayList(m ? [[C.ui[m].duelQ, m], [C.ui.el.duelQ, "el"]] : [[C.ui.el.duelQ, "el"]]);
+    }
+    async function finish() {
+      const res = me > bot ? "win" : me < bot ? "lose" : "draw";
+      const p = S.profile; p.duel = p.duel || { w: 0, l: 0, d: 0 }; p.duel[res === "win" ? "w" : res === "lose" ? "l" : "d"]++;
+      markDay(); await saveProfile();
+      screen(topBar(duelMenu, h("div", { class: "row" }, h("span", { class: "emoji" }, "⚔️"))),
+        h("div", { class: "card center" }, guide(res === "lose" ? "think" : "cheer", 96),
+          h("div", { class: "vs-head", dir: "ltr" }, h("span", null, S.icon, h("b", null, " " + me)), h("b", null, res === "win" ? "🏆" : res === "draw" ? "🤝" : "🤖"), h("span", null, h("b", null, bot + " "), "🤖" + B.em)),
+          bi(res),
+          h("div", { class: "row", style: "justify-content:center;margin-top:8px" },
+            h("button", { class: "big", style: "min-width:120px", "aria-label": "Ξανά", onclick: () => duelBot(level) }, "🔁"),
+            h("button", { class: "big", style: "min-width:120px", "aria-label": "Επίπεδο", onclick: duelMenu }, "⚔️"),
+            h("button", { class: "big", style: "min-width:120px", "aria-label": "Μενού", onclick: menuScreen }, "🏠")),
+          reviewList(log, true)));
+      if (res === "win") confetti(80);
+    }
+    round();
+  }
+  // Δύο παίκτες, μία συσκευή: ο πάνω βλέπει ανάποδα (κάθονται απέναντι)
+  function duelTwo() {
+    setDir(null);
+    const Q = duelQuestions(), sc = [0, 0], log = [];
+    let i = 0;
+    function round() {
+      const q = Q[i]; let over = false; const wrong = [false, false];
+      const halves = [0, 1].map(pIdx => {
+        const btns = q.opts.map(f => h("button", { class: "opt", "aria-label": "Παίκτης " + (pIdx + 1) + ": " + f.join(" / "), onclick: () => tap(pIdx, f, btns) }, fracEl(f[0], f[1])));
+        return { el: h("div", { class: "half p" + pIdx, dir: "ltr" },
+          h("div", { class: "hs" }, h("span", { class: "who" }, pIdx ? "🧒🏽" : "🧒"), h("b", null, String(sc[pIdx])), h("span", { class: "qn" }, (i + 1) + "/" + DUEL_N)),
+          h("div", { class: "pic" }, shapeSVG(q.kind, q.a, q.b, 104)),
+          h("div", { class: "grid g3" }, ...btns)), btns };
+      });
+      function reveal(winner) {
+        over = true;
+        halves.forEach(H => H.btns.forEach((b2, k) => { b2.disabled = true; if (q.opts[k][0] === q.a && q.opts[k][1] === q.b) b2.classList.add("ok"); }));
+        if (winner !== null) { halves[winner].el.classList.add("won"); }
+        log.push({ pic: shapeSVG(q.kind, q.a, q.b, 46), ans: fracEl(q.a, q.b), who: winner === null ? "—" : winner ? "🧒🏽" : "🧒" });
+        later(() => { i++; i < DUEL_N ? round() : finish(); }, 1400);
+      }
+      function tap(pIdx, f, btns) {
+        if (over || wrong[pIdx]) return;
+        const ok = f[0] === q.a && f[1] === q.b;
+        if (ok) { sc[pIdx]++; beep(true); reveal(pIdx); }
+        else { wrong[pIdx] = true; beep(false); btns.forEach(b2 => b2.disabled = true); halves[pIdx].el.classList.add("locked"); if (wrong[0] && wrong[1]) reveal(null); }
+      }
+      screen(h("div", { class: "duo" }, halves[1].el, h("div", { class: "mid" }, h("button", { class: "icon-btn", "aria-label": "Έξοδος", onclick: duelMenu }, "⬅️"), h("b", null, "⚔️")), halves[0].el));
+    }
+    function finish() {
+      const w = sc[0] > sc[1] ? 0 : sc[1] > sc[0] ? 1 : null;
+      markDay(); saveProfile();
+      screen(topBar(duelMenu, h("div", { class: "row" }, h("span", { class: "emoji" }, "⚔️"))),
+        h("div", { class: "card center" }, guide("cheer", 96),
+          h("div", { class: "vs-head", dir: "ltr" }, h("span", null, "🧒", h("b", null, " " + sc[0])), h("b", null, w === null ? "🤝" : "🏆 " + (w ? "🧒🏽" : "🧒")), h("span", null, h("b", null, sc[1] + " "), "🧒🏽")),
+          bi(w === null ? "draw" : "bravo"),
+          h("div", { class: "row", style: "justify-content:center;margin-top:8px" },
+            h("button", { class: "big", style: "min-width:120px", "aria-label": "Ξανά", onclick: duelTwo }, "🔁"),
+            h("button", { class: "big", style: "min-width:120px", "aria-label": "Μενού", onclick: menuScreen }, "🏠")),
+          reviewList(log)));
+      confetti(80);
+    }
+    round();
   }
 
   // Όλες οι φράσεις που μπορεί να πει η εφαρμογή (για τα ενσωματωμένα ηχητικά)
@@ -1399,7 +1615,37 @@
   }
 
   /* ---------- Εκκίνηση ---------- */
-  DB.open().then(async () => { REC = new Set((await DB.get("recidx")) || []); await loadBundle(); langScreen(); });
+  // Οθόνη έναρξης: η μπάρα ακολουθεί την πραγματική φόρτωση (βάση, φωνές, γραμματοσειρές), τουλάχιστον ~3 δευτ. για το εφέ
+  const SP = document.getElementById("splash");
+  let spPct = 0;
+  function spSet(v) { if (!SP) return; spPct = Math.max(spPct, Math.min(100, Math.round(v))); SP.querySelector(".sp-bar i").style.width = spPct + "%"; SP.querySelector(".sp-bar em").textContent = spPct + "%"; SP.querySelector(".sp-bar").setAttribute("aria-valuenow", spPct); }
+  const SP_TIPS = ["🍕 ½ = ²⁄₄", "🍫 ¾ > ½", "🎧 👂 → 👆", "⚔️ 🧒 vs 🤖", "💡 → 🧠", "🏝️ → 🏫"];
+  const spStart = Date.now();
+  let spTick = null;
+  if (SP && !sessionStorage.getItem("pmbSplash")) {
+    let k = 0;
+    spTick = setInterval(() => { spSet(spPct + (spPct < 70 ? 4 : 1)); if (Date.now() - spStart > 650 * (k + 1)) { k++; SP.querySelector(".sp-tip").textContent = SP_TIPS[k % SP_TIPS.length]; } }, 120);
+  } else if (SP) SP.remove();
+  function spDone() {
+    if (!SP || !SP.isConnected) return langScreen();
+    const wait = Math.max(0, 3000 - (Date.now() - spStart));
+    setTimeout(() => {
+      clearInterval(spTick); spSet(100);
+      const go = SP.querySelector(".sp-go"); go.hidden = false; go.focus();
+      go.onclick = () => {
+        try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.16, 0.07, "triangle")); } catch (e) { }
+        try { sessionStorage.setItem("pmbSplash", "1"); } catch (e) { }
+        SP.classList.add("out"); setTimeout(() => SP.remove(), 650);
+        langScreen();
+      };
+    }, wait);
+  }
+  DB.open().then(async () => {
+    spSet(25); REC = new Set((await DB.get("recidx")) || []);
+    spSet(45); await loadBundle();
+    spSet(80); try { await document.fonts.ready; } catch (e) { }
+    spDone();
+  });
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
     navigator.serviceWorker.register("sw.js").catch(() => { });
   }
