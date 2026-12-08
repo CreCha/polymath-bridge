@@ -68,23 +68,63 @@
   const cleanSpeech = text => String(text).replace(/<[^>]+>/g, "").replace(/(\d+)\/(\d+)/g, "$1 / $2").replace(/\s+/g, " ").trim();
   const recKey = (lang, text) => { const s = lang + "|" + cleanSpeech(text); let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return lang + ":" + (x >>> 0).toString(36); };
   let REC = new Set(); let player = null;
+  // Κλάσματα με λέξεις, ώστε η φωνή να λέει «ένα δεύτερο» και όχι «ένα δύο»
+  const FR = {
+    el: { n: ["", "ένα", "δύο", "τρία", "τέσσερα", "πέντε", "έξι", "επτά", "οκτώ", "εννέα"],
+      one: { 2: "δεύτερο", 3: "τρίτο", 4: "τέταρτο", 5: "πέμπτο", 6: "έκτο", 7: "έβδομο", 8: "όγδοο", 9: "ένατο", 16: "δέκατο έκτο" },
+      many: { 2: "δεύτερα", 3: "τρίτα", 4: "τέταρτα", 5: "πέμπτα", 6: "έκτα", 7: "έβδομα", 8: "όγδοα", 9: "ένατα", 16: "δέκατα έκτα" } },
+    ar: { n: ["", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة"],
+      one: { 2: "نصف", 3: "ثلث", 4: "ربع", 5: "خمس", 6: "سدس", 7: "سبع", 8: "ثمن", 9: "تسع" },
+      two: { 2: "نصفان", 3: "ثلثان", 4: "ربعان", 5: "خمسان", 6: "سدسان", 7: "سبعان", 8: "ثمنان", 9: "تسعان" },
+      many: { 3: "أثلاث", 4: "أرباع", 5: "أخماس", 6: "أسداس", 7: "أسباع", 8: "أثمان", 9: "أتساع" } },
+    fa: { n: ["", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه"],
+      ord: { 2: "دوم", 3: "سوم", 4: "چهارم", 5: "پنجم", 6: "ششم", 7: "هفتم", 8: "هشتم", 9: "نهم", 16: "شانزدهم" } }
+  };
+  function fracWords(a, b, lang) {
+    a = +a; b = +b; const F = FR[lang];
+    if (!F || !F.n[a]) return a + " / " + b;
+    if (lang === "el") { const d = a === 1 ? F.one[b] : F.many[b]; return d ? F.n[a] + " " + d : a + " / " + b; }
+    if (lang === "fa") return F.ord[b] ? F.n[a] + " " + F.ord[b] : a + " / " + b;
+    if (a === 1 && F.one[b]) return F.one[b];
+    if (a === 2 && F.two[b]) return F.two[b];
+    return F.many[b] ? F.n[a] + " " + F.many[b] : a + " / " + b;
+  }
+  const speechText = (text, lang) => String(text).replace(/<[^>]+>/g, "").replace(/(\d+)\s*\/\s*(\d+)/g, (m, a, b) => fracWords(a, b, lang)).replace(/\s+/g, " ").trim();
+  function voicesReady() {
+    return new Promise(res => {
+      try {
+        if (speechSynthesis.getVoices().length) return res();
+        const done = () => { speechSynthesis.removeEventListener && speechSynthesis.removeEventListener("voiceschanged", done); res(); };
+        speechSynthesis.addEventListener ? speechSynthesis.addEventListener("voiceschanged", done) : (speechSynthesis.onvoiceschanged = done);
+        setTimeout(res, 900);
+      } catch (e) { res(); }
+    });
+  }
   function bestVoice(lang) {
     try {
       const want = C.languages[lang].speech.toLowerCase(), base = want.split("-")[0];
-      const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith(base));
+      const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().replace("_", "-").split("-")[0] === base);
       return vs.find(v => v.lang.toLowerCase().replace("_", "-") === want && v.localService) || vs.find(v => v.localService) || vs[0] || null;
     } catch (e) { return null; }
   }
-  function ttsSay(text, lang) {
+  function toast(txt) {
+    const tEl = h("div", { role: "status", style: "position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1b2740;color:#fff;padding:8px 16px;border-radius:20px;font-size:18px;z-index:60;direction:ltr" }, txt);
+    document.body.append(tEl); setTimeout(() => tEl.remove(), 1800);
+  }
+  async function ttsSay(text, lang) {
     try {
       if (!("speechSynthesis" in window)) return;
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(cleanSpeech(text));
-      u.lang = C.languages[lang].speech; u.rate = 0.9;
-      const v = bestVoice(lang); if (v) u.voice = v;
+      await voicesReady();
+      const v = bestVoice(lang);
+      // Χωρίς φωνή για αυτή τη γλώσσα: σιωπή, όχι λάθος προφορά από φωνή άλλης γλώσσας
+      if (!v) { toast("🔇 " + C.languages[lang].name); return; }
+      const u = new SpeechSynthesisUtterance(speechText(text, lang));
+      u.lang = v.lang; u.voice = v; u.rate = 0.9;
       speechSynthesis.speak(u);
     } catch (e) { /* χωρίς ήχο */ }
   }
+  function stopSound() { try { speechSynthesis.cancel(); } catch (e) { } try { if (player) player.pause(); } catch (e) { } }
   async function say(text, lang) {
     const k = recKey(lang, text);
     if (REC.has(k)) {
@@ -164,12 +204,12 @@
         go));
     document.body.append(box);
     setTimeout(() => { try { go.focus(); } catch (e) { } }, 50);
-    if (lang !== "el") setTimeout(() => say(ok ? U.bravo : U.again, lang), 250);
+    if (lang !== "el") later(() => say(ok ? U.bravo : U.again, lang), 250);
   }
   // Δίγλωσσο μήνυμα: μεγάλο στη μητρική γλώσσα, μικρό στα ελληνικά, και το λέει δυνατά
   function bi(key, speak) {
     const lang = S.lang || "el", U = C.ui[lang] || C.ui.el;
-    if (speak !== false) setTimeout(() => say(U[key], lang), 300);
+    if (speak !== false) later(() => say(U[key], lang), 300);
     if (lang === "el") return h("p", { lang: "el", style: "font-size:22px;font-weight:700;margin:6px 0" }, C.ui.el[key]);
     return h("div", { style: "margin:6px 0" },
       h("p", { lang, dir: "rtl", style: "font-size:24px;font-weight:700;margin:0" }, U[key]),
@@ -236,7 +276,10 @@
   async function saveProfile() { S.profile.updated = Date.now(); await DB.set("p:" + S.icon, S.profile); }
   async function allProfiles() { const out = []; for (const ic of ICONS) { const p = await DB.get("p:" + ic); if (p) out.push(p); } return out; }
 
-  function screen(...kids) { closeSheet(); $app.replaceChildren(...kids.filter(k => k != null && k !== false)); window.scrollTo(0, 0); }
+  let SCREEN = 0;
+  // Το token διαβάζεται στο επόμενο tick, αφού έχει εμφανιστεί η οθόνη που φτιάχνεται τώρα
+  const later = (fn, ms) => setTimeout(() => { const tok = SCREEN; setTimeout(() => { if (tok === SCREEN) fn(); }, ms); }, 0);
+  function screen(...kids) { SCREEN++; stopSound(); closeSheet(); $app.replaceChildren(...kids.filter(k => k != null && k !== false)); window.scrollTo(0, 0); }
   function topBar(back, extra) {
     return h("div", { class: "top" },
       back ? h("button", { class: "icon-btn", "aria-label": "Πίσω", onclick: back }, "⬅️") : h("span"),
@@ -256,11 +299,23 @@
           const L = C.languages[code];
           return h("div", { class: "row card", style: "justify-content:space-between" },
             speakBtn(L.greet, code, "Άκουσε " + L.name),
-            h("button", { class: "big", style: "flex:1", lang: code, dir: L.dir, onclick: () => { S.lang = code; say(L.greet, code); iconScreen(); } },
+            h("button", { class: "big", style: "flex:1", lang: code, dir: L.dir, onclick: async () => { S.lang = code; await iconScreen(); say(L.greet, code); } },
               h("span", null, L.greet), h("span", { class: "lbl" }, L.name)));
         })),
       h("p", { class: "muted center" }, "Πάτα 🔊 για να ακούσεις κάθε γλώσσα.")
     );
+  }
+
+  /* ---------- Επιβεβαίωση νέου παιδιού (για να μη φτιάχνονται κατά λάθος πολλά προφίλ) ---------- */
+  function confirmNewChild(ic) {
+    setDir(S.lang);
+    screen(topBar(iconScreen),
+      h("div", { class: "card center" },
+        h("div", { style: "font-size:110px;line-height:1.1" }, ic),
+        h("p", { style: "font-size:34px;margin:8px 0" }, "🧒 ➕ ?"),
+        h("div", { class: "row", style: "justify-content:center;gap:16px" },
+          h("button", { class: "big", style: "min-width:130px;font-size:40px;border-color:#2e7d32", "aria-label": "Ναι, νέο παιδί", onclick: () => pickIcon(ic, true) }, "✔️"),
+          h("button", { class: "big", style: "min-width:130px;font-size:40px", "aria-label": "Όχι, πίσω", onclick: iconScreen }, "↩️"))));
   }
 
   /* ---------- Εικονίδιο ---------- */
@@ -271,10 +326,13 @@
     screen(
       topBar(langScreen),
       h("div", { class: "grid g4" }, ...ICONS.map(ic =>
-        h("button", { class: "big" + (used.has(ic) ? " sel" : ""), "aria-label": "Εικονίδιο " + ic, onclick: () => pickIcon(ic) }, h("span", { class: "emoji" }, ic))))
+        h("button", { class: "big" + (used.has(ic) ? " sel" : ""), "aria-label": "Εικονίδιο " + ic + (used.has(ic) ? " (υπάρχει)" : ""), onclick: () => pickIcon(ic) },
+          h("span", { class: "emoji" }, ic), used.has(ic) ? h("span", { class: "lbl", "aria-hidden": "true" }, "▶️") : null)))
     );
   }
-  async function pickIcon(ic) {
+  async function pickIcon(ic, confirmed) {
+    const exists = await DB.get("p:" + ic);
+    if (!exists && !confirmed) return confirmNewChild(ic);
     S.icon = ic;
     S.profile = (await DB.get("p:" + ic)) || newProfile(ic, S.lang);
     S.profile.lang = S.lang; await saveProfile();
@@ -450,7 +508,7 @@
       textBlock = h("div", null,
         h("div", { class: "row" }, speakBtn(story, mother)), h("p", { class: "story", lang: mother, dir: "rtl", html: story }),
         h("div", { class: "row", dir: "ltr", lang: "el" }, ...termsFor(pr).slice(0, 3).map(tid => h("button", { class: "chip", onclick: () => say(C.terms[tid].el, "el") }, "🔊 ", C.terms[tid].el))));
-      setTimeout(() => say(story, mother), 300);
+      later(() => say(story, mother), 300);
     } else {
       const el = fill(stage === 3 ? T.s3 : T.s2, pr, "el");
       const help = mother ? fill(T[mother], pr, mother) : null;
@@ -627,7 +685,7 @@
         done = true; check.textContent = "✔️";
         if (tries === 0) celebrate(true); else beep(true);
         markDay(); P.build++; if (term && !P.words.includes(TERM_OF[b])) P.words.push(TERM_OF[b]);
-        await saveProfile(); setTimeout(buildScreen, 1300);
+        await saveProfile(); later(buildScreen, 1300);
       } else {
         tries++; beep(false); check.classList.remove("bad"); void check.offsetWidth;
         hint.hidden = false; hint.replaceChildren(bi(n < a ? "more" : "fewer"), h("p", { style: "margin:4px 0 0;font-size:26px;direction:ltr;text-align:center" }, "🎯 " + a + " / " + b));
@@ -640,7 +698,7 @@
           h("button", { class: "chip", lang: "el", onclick: () => say(term.el, "el") }, "🔊 ", term.el),
           mother ? h("button", { class: "chip", lang: mother, dir: "rtl", onclick: () => say(term[mother], mother) }, "🔊 ", term[mother]) : null) : null,
         h("div", { class: "pic" }, svg), count, hint, check));
-    setTimeout(() => say(say1, "el"), 300);
+    later(() => say(say1, "el"), 300);
   }
 
   /* ---------- Παιχνίδι ακρόασης: ακούς τον ελληνικό όρο, βρίσκεις την κάρτα ---------- */
@@ -652,6 +710,7 @@
       return screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji" }, "🎧"))),
         h("div", { class: "card center" }, h("div", { class: "emoji", style: "font-size:64px" }, "📒 → 🎧"), bi("collect")));
     }
+    if (!S.lround || S.lround.n >= 5) S.lround = { n: 0, ok: 0 };
     S.listen = (S.listen || 0) + 1;
     const pick = shuffle(ids, S.listen * 7).slice(0, 3);
     const target = pick[S.listen % pick.length];
@@ -664,17 +723,30 @@
         if (done) return;
         const ok = id === target;
         btn.classList.remove("bad"); void btn.offsetWidth; btn.classList.add(ok ? "ok" : "bad");
-        if (ok) { done = true; if (tries === 0) celebrate(true); else beep(true); markDay(); saveProfile(); setTimeout(listenScreen, 1300); }
-        else { tries++; beep(false); setTimeout(() => say(T.el, "el"), 400); }
+        if (ok) {
+          done = true; if (tries === 0) { celebrate(true); S.lround.ok++; } else beep(true); markDay(); saveProfile();
+          S.lround.n++; later(S.lround.n >= 5 ? listenDone : listenScreen, 1300);
+        }
+        else { tries++; beep(false); if (tries === 1) later(() => say(T.el, "el"), 400); }
       } }, mother ? t[mother] : t.el);
       grid.append(btn);
     }
     screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "🎧"))),
       h("div", { class: "card" },
         h("div", { class: "target" }, guide("happy", 60), h("button", { class: "icon-btn", style: "min-width:96px;min-height:96px;font-size:44px", "aria-label": "Άκου τη λέξη", onclick: () => say(T.el, "el") }, "🔊")),
-        h("p", { class: "center muted" }, "👂 → 👆"),
+        h("p", { class: "center muted", style: "direction:ltr" }, "👂 → 👆 · " + (S.lround.n + 1) + " / 5"),
         grid));
-    setTimeout(() => say(T.el, "el"), 350);
+    later(() => say(T.el, "el"), 350);
+  }
+
+  function listenDone() {
+    const r = S.lround || { n: 5, ok: 0 }; S.lround = null;
+    screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "🎧"))),
+      h("div", { class: "card center" }, guide("cheer", 90), bi("bravo"),
+        h("p", { style: "font-size:30px;font-weight:700;direction:ltr" }, "⭐ " + r.ok + " / 5"),
+        h("div", { class: "row", style: "justify-content:center" },
+          h("button", { class: "big", style: "min-width:140px", "aria-label": "Ξανά", onclick: listenScreen }, "🔁"),
+          h("button", { class: "big", style: "min-width:140px", "aria-label": "Μενού", onclick: menuScreen }, "🏠"))));
   }
 
   /* ---------- Γέφυρα επικοινωνίας: εκπαιδευτικός ⇄ παιδί, με φωνή ---------- */
@@ -944,12 +1016,16 @@
     const profiles = (await allProfiles()).filter(p => p.diag);
     const lv = v => h("span", { class: "lvl l" + (v ?? 0) }, String(v ?? "–"));
     const table = h("table", null,
-      h("thead", null, h("tr", null, h("th", null, "Εικονίδιο"), ...SKILLS.map(s => h("th", null, s.el)), h("th", null, "Στάδιο"), h("th", null, "Σωστές"))),
+      h("thead", null, h("tr", null, h("th", null, "Εικονίδιο"), ...SKILLS.map(s => h("th", null, s.el)), h("th", null, "Στάδιο"), h("th", null, "Σωστές"), h("th", null, ""))),
       h("tbody", null, ...profiles.map(p => h("tr", null,
         h("td", { style: "font-size:26px" }, p.icon, " ", h("span", { class: "muted" }, C.languages[p.lang].name)),
         ...SKILLS.map(s => h("td", null, lv(p.diag[s.id]))),
         h("td", null, stageSelect(p)),
-        h("td", null, p.path.answered ? Math.round(100 * p.path.correct / p.path.answered) + "%" : "–")))));
+        h("td", null, p.path.answered ? Math.round(100 * p.path.correct / p.path.answered) + "%" : "–"),
+        h("td", null, h("button", { class: "small-btn", "aria-label": "Διαγραφή " + p.icon, onclick: async () => {
+          if (!confirm("Διαγραφή του προφίλ " + p.icon + ";")) return;
+          await DB.set("p:" + p.icon, null); if (S.profile && S.profile.icon === p.icon) S.profile = null; teacherScreen();
+        } }, "🗑️"))))));
 
     // Πρόταση ομάδων για κοινές δραστηριότητες (σταθερός κανόνας: επίπεδο κλασμάτων)
     const groups = { "Ομάδα Α · κλάσματα 0–1": [], "Ομάδα Β · κλάσματα 2": [], "Ομάδα Γ · κλάσματα 3": [] };

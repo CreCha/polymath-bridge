@@ -7,7 +7,7 @@
  * Ο ήχος είναι προσωρινός (σύνθεση φωνής της συσκευής) μέχρι τις ηχογραφήσεις.
  */
 window.PMB_CONTENT = {
-  version: "0.5.0-draft",
+  version: "0.6.0-draft",
   reviewed: { ar: false, fa: false },
 
   languages: {
