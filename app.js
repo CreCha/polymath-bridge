@@ -599,7 +599,10 @@
             const ok = String(o) === String(item.answer);
             btn.classList.add(ok ? "ok" : "bad"); beep(ok);
             setTimeout(() => diagNext(ok), 700);
-          } }, item.frac ? fracEl(...o.split("/")) : h("span", { style: "direction:ltr" }, o));
+          } }, DIGITS[S.lang]
+            ? h("span", { class: "fwrap" }, item.frac ? fracEl(...o.split("/")) : h("span", { style: "direction:ltr" }, o),
+                item.frac ? nativeFrac(...String(o).split("/"), S.lang) : h("small", { class: "nfrac", lang: S.lang, "aria-hidden": "true" }, toNative(o, S.lang)))
+            : item.frac ? fracEl(...o.split("/")) : h("span", { style: "direction:ltr" }, o));
           return btn;
         })))
     );
@@ -897,20 +900,26 @@
     let tries = 0, done = false;
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 120 120"); svg.setAttribute("width", "230"); svg.setAttribute("height", "230");
-    svg.setAttribute("role", "group"); svg.setAttribute("aria-label", "Πίτσα με " + b + " κομμάτια");
+    svg.setAttribute("viewBox", "0 0 130 130"); svg.setAttribute("width", "240"); svg.setAttribute("height", "240");
+    svg.setAttribute("role", "group"); svg.setAttribute("aria-label", "Πίτσα με " + b + " κομμάτια"); svg.setAttribute("class", "shape build");
+    const gid = "bd" + (++GID);
+    svg.innerHTML = `<defs><radialGradient id="${gid}f" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#ffc861"/><stop offset=".65" stop-color="#f29a38"/><stop offset="1" stop-color="#d96f1f"/></radialGradient>
+      <radialGradient id="${gid}e" cx="40%" cy="35%" r="80%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef1f7"/></radialGradient></defs>
+      <ellipse cx="65" cy="122" rx="44" ry="6" fill="#1d3a66" opacity=".12"/><circle cx="65" cy="62" r="59" fill="#fff" stroke="#d8dfeb" stroke-width="2"/>`;
     const count = h("div", { class: "center", style: "font-size:22px;direction:ltr", "aria-live": "polite" }, "0 / " + b);
     const paths = [];
     for (let i = 0; i < b; i++) {
-      const t0 = (i / b) * 2 * Math.PI - Math.PI / 2, t1 = ((i + 1) / b) * 2 * Math.PI - Math.PI / 2, r = 54;
-      const p = document.createElementNS(ns, "path");
-      p.setAttribute("d", `M60,60 L${60 + r * Math.cos(t0)},${60 + r * Math.sin(t0)} A${r},${r} 0 0 1 ${60 + r * Math.cos(t1)},${60 + r * Math.sin(t1)} Z`);
-      p.setAttribute("fill", EMPTY); p.setAttribute("stroke", STROKE); p.setAttribute("stroke-width", 2);
+      const r = 54, cx = 65, cy = 62, m = (i + 0.5) / b * 2 * Math.PI - Math.PI / 2;
+      const p = document.createElementNS(ns, "g");
+      const pepper = `<circle cx="${(cx + r * 0.58 * Math.cos(m)).toFixed(1)}" cy="${(cy + r * 0.58 * Math.sin(m)).toFixed(1)}" r="${Math.max(3.5, Math.min(7, 26 / b))}" fill="#c0392b"/>`;
+      const paint = st => { p.innerHTML = `<path d="${sector(cx, cy, r, i / b, (i + 1) / b)}" fill="url(#${gid}${st ? "f" : "e"})" stroke="${st ? "#b8561a" : "#b9c3d6"}" stroke-width="2.2" stroke-linejoin="round"/>` + (st ? pepper : ""); };
+      paint(false);
       p.setAttribute("class", "slice"); p.setAttribute("tabindex", "0"); p.setAttribute("role", "button");
       p.setAttribute("aria-pressed", "false"); p.setAttribute("aria-label", "Κομμάτι " + (i + 1));
       const toggle = () => {
         if (done) return; on[i] = !on[i];
-        p.setAttribute("fill", on[i] ? FILL : EMPTY); p.setAttribute("aria-pressed", String(on[i]));
+        paint(on[i]); p.setAttribute("aria-pressed", String(on[i]));
+        p.classList.remove("pop"); void p.getBoundingClientRect(); p.classList.add("pop");
         count.textContent = on.filter(Boolean).length + " / " + b;
         try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); tone(on[i] ? 520 : 390, 0, 0.08, 0.05, "triangle"); } catch (e) { }
       };
@@ -931,12 +940,12 @@
         await saveProfile(); later(buildScreen, 1300);
       } else {
         tries++; beep(false); check.classList.remove("bad"); void check.offsetWidth;
-        hint.hidden = false; hint.replaceChildren(bi(n < a ? "more" : "fewer"), h("p", { style: "margin:4px 0 0;font-size:26px;direction:ltr;text-align:center" }, "🎯 " + a + " / " + b));
+        hint.hidden = false; hint.replaceChildren(bi(n < a ? "more" : "fewer"), h("p", { style: "margin:4px 0 0;font-size:26px;direction:ltr;text-align:center" }, "🎯 " + a + " / " + b, DIGITS[lang] ? h("span", { lang, style: "font-size:20px;color:#7a8499" }, "  (" + toNative(a, lang) + "/" + toNative(b, lang) + ")") : null));
       }
     } }, "✔");
     screen(topBar(menuScreen, h("div", { class: "row" }, starsChip(), h("span", { class: "emoji", "aria-hidden": "true" }, "🍕"))),
       h("div", { class: "card" },
-        h("div", { class: "target" }, guide("happy", 60), speakBtn(say1, "el", "Άκουσε το κλάσμα"), fracEl(a, b)),
+        h("div", { class: "target" }, guide("happy", 60), speakBtn(say1, "el", "Άκουσε το κλάσμα"), DIGITS[lang] ? h("span", { class: "fwrap" }, fracEl(a, b), nativeFrac(a, b, lang)) : fracEl(a, b)),
         term ? h("div", { class: "row", style: "justify-content:center" },
           h("button", { class: "chip", lang: "el", onclick: () => say(term.el, "el") }, "🔊 ", term.el),
           mother ? h("button", { class: "chip", lang: mother, dir: "rtl", onclick: () => say(term[mother], mother) }, "🔊 ", term[mother]) : null) : null,

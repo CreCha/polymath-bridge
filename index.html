@@ -343,6 +343,11 @@ body{background:radial-gradient(circle at 12% -5%,#d7eeff 0,transparent 42%),rad
 .dgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
 .dcell{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0;border-radius:16px;border:2px solid var(--line);background:#fff;box-shadow:0 3px 0 #d3dbe8}
 .dcell .nd{font-size:30px;color:#d9620f;font-family:"PMB Arabic",sans-serif}.dcell .ld{font-size:20px;color:#1d3a66;font-weight:700;border-top:2px dashed #e3e8f2;width:70%;text-align:center}
+
+.shape.build .slice{cursor:pointer;transform-origin:65px 62px}.shape.build .slice:hover{filter:brightness(1.05)}
+.shape.build .slice.pop{animation:pop .3s ease}
+.shape.build .slice:focus-visible path{stroke:#1a4fd6;stroke-width:4}
+.target .nfrac{font-size:18px;margin-top:2px}
 </style>
 </head>
 <body>
