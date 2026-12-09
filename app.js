@@ -341,6 +341,22 @@
   async function saveProfile() { S.profile.updated = Date.now(); await DB.set("p:" + S.icon, S.profile); }
   async function allProfiles() { const out = []; for (const ic of ICONS) { const p = await DB.get("p:" + ic); if (p) out.push(p); } return out; }
 
+  /* ---------- Ψηφία της μητρικής: ١٢٣ (αραβικά) / ۱۲۳ (περσικά) — μόνο στην εμφάνιση ---------- */
+  const DIGITS = { ar: "٠١٢٣٤٥٦٧٨٩", fa: "۰۱۲۳۴۵۶۷۸۹" };
+  const toNative = (s, l) => DIGITS[l] ? String(s).replace(/[0-9]/g, d => DIGITS[l][d]) : String(s);
+  function nativeDigits(root) {
+    if (!root || !root.querySelectorAll) return;
+    const els = [...root.querySelectorAll('[lang="ar"],[lang="fa"]')];
+    if (root.matches && root.matches('[lang="ar"],[lang="fa"]')) els.push(root);
+    for (const el of els) {
+      const l = el.getAttribute("lang"), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let n; while ((n = w.nextNode())) { if (/[0-9]/.test(n.nodeValue) && !n.parentElement.closest('[lang="el"],.keep-digits')) n.nodeValue = toNative(n.nodeValue, l); }
+    }
+  }
+  try { new MutationObserver(ms => { for (const m of ms) for (const nd of m.addedNodes) if (nd.nodeType === 1) nativeDigits(nd); }).observe(document.body, { childList: true, subtree: true }); } catch (e) { }
+  // Το οικείο κλάσμα κάτω από το ελληνικό (π.χ. ١/٢ κάτω από 1/2): γέφυρα και για τα ψηφία
+  const nativeFrac = (a, b, l) => DIGITS[l] ? h("small", { class: "nfrac", lang: l, "aria-hidden": "true" }, toNative(a, l) + "/" + toNative(b, l)) : null;
+
   let SCREEN = 0;
   // Το token διαβάζεται στο επόμενο tick, αφού έχει εμφανιστεί η οθόνη που φτιάχνεται τώρα
   const later = (fn, ms) => setTimeout(() => { const tok = SCREEN; setTimeout(() => { if (tok === SCREEN) fn(); }, ms); }, 0);
@@ -672,7 +688,7 @@
       if (o.k === "eq") face = h("span", { style: "font-size:34px" }, "=");
       else if (pr.type === "shade" && stage < 3) face = shapeSVG(optsData.kind, o.f[0], o.f[1], 90);
       else if (pr.type === "shade") face = h("span", { class: "row", style: "flex-direction:column;gap:4px" }, shapeSVG(optsData.kind, o.f[0], o.f[1], 70));
-      else face = fracEl(o.f[0], o.f[1]);
+      else face = stage < 3 && DIGITS[lang] ? h("span", { class: "fwrap" }, fracEl(o.f[0], o.f[1]), nativeFrac(o.f[0], o.f[1], lang)) : fracEl(o.f[0], o.f[1]);
       const btn = h("button", { class: "opt", "aria-label": o.k === "eq" ? C.ui[lang].equal : o.f.join(" / "), onclick: async () => {
         if (solved) return;
         const ok = o.k === optsData.ans;
@@ -1523,7 +1539,11 @@
             h("div", { class: "face back", lang: lang !== "el" ? lang : "el", dir: lang !== "el" ? "rtl" : "ltr" }, lang !== "el" ? t[lang] : t.el, h("small", { dir: "ltr" }, "🔊 ↻"))));
         return card;
       }))
-        : h("p", { class: "card center emoji" }, "📒 ✨"));
+        : h("p", { class: "card center emoji" }, "📒 ✨"),
+      DIGITS[lang] ? h("div", { class: "card digits", style: "margin-top:14px" },
+        h("p", { class: "center", style: "margin:0 0 8px;font-size:22px" }, "🔢 ", h("span", { lang, dir: "rtl" }, "١٢٣".replace(/./g, c => lang === "fa" ? DIGITS.fa["٠١٢٣٤٥٦٧٨٩".indexOf(c)] : c)), " = ", h("span", { class: "keep-digits" }, "123")),
+        h("div", { class: "dgrid", dir: "ltr" }, ...[...Array(10).keys()].map(d => h("button", { class: "dcell", "aria-label": String(d), onclick: () => say(String(d), "el") },
+          h("b", { lang, class: "nd" }, DIGITS[lang][d]), h("span", { class: "ld keep-digits" }, String(d)))))) : null);
   }
 
   /* ---------- 5. Διαβατήριο μάθησης (QR χωρίς στοιχεία ταυτότητας) ---------- */

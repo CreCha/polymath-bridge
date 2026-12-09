@@ -335,6 +335,14 @@ body{background:radial-gradient(circle at 10% 0%,#dff1ff 0,transparent 40%),radi
 @keyframes jump{40%{transform:translateY(-10px) scaleY(1.05)}80%{transform:translateY(0) scaleY(.95)}}
 body{background:radial-gradient(circle at 12% -5%,#d7eeff 0,transparent 42%),radial-gradient(circle at 105% 25%,#ffeccf 0,transparent 38%),radial-gradient(circle at -10% 90%,#e6f6e9 0,transparent 35%),linear-gradient(180deg,#eef6fd 0%,#fbf6ef 100%) fixed}
 @media (prefers-reduced-motion:reduce){.help-btn,.help-btn .bulb,.guide svg,.pic svg.shape{animation:none!important}}
+
+/* ψηφία μητρικής */
+.fwrap{display:inline-flex;flex-direction:column;align-items:center;gap:2px}
+.nfrac{font-size:17px;color:#7a8499;font-weight:700;direction:ltr;unicode-bidi:isolate;background:#f1f4fa;border-radius:10px;padding:0 8px;font-family:"PMB Arabic",sans-serif}
+.opt.ok .nfrac{background:rgba(255,255,255,.6)}
+.dgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.dcell{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0;border-radius:16px;border:2px solid var(--line);background:#fff;box-shadow:0 3px 0 #d3dbe8}
+.dcell .nd{font-size:30px;color:#d9620f;font-family:"PMB Arabic",sans-serif}.dcell .ld{font-size:20px;color:#1d3a66;font-weight:700;border-top:2px dashed #e3e8f2;width:70%;text-align:center}
 </style>
 </head>
 <body>

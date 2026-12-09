@@ -1,5 +1,5 @@
 /* Service Worker: όλα τα αρχεία αποθηκεύονται τοπικά για λειτουργία χωρίς ίντερνετ. */
-const CACHE = "pmb-0.9.0";
+const CACHE = "pmb-0.9.1";
 const FILES = ["./", "./index.html", "./app.js", "./content.js", "./qrcode.js", "./manifest.webmanifest", "./icon.svg", "./logo.jpg",
   "./noto-sans-arabic-arabic-400-normal.woff2", "./noto-sans-arabic-arabic-700-normal.woff2",
   "./comfortaa-greek-700-normal.woff2", "./comfortaa-latin-700-normal.woff2", "./voices-ar.json", "./voices-fa.json"];
