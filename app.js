@@ -1276,8 +1276,14 @@
       });
       function reveal(winner) {
         over = true;
-        halves.forEach(H => H.btns.forEach((b2, k) => { b2.disabled = true; if (q.opts[k][0] === q.a && q.opts[k][1] === q.b) b2.classList.add("ok"); }));
-        if (winner !== null) { halves[winner].el.classList.add("won"); }
+        // Μόνο ο νικητής του γύρου βλέπει «δική του» σωστή απάντηση· ο άλλος βλέπει τη σωστή με περίγραμμα και ότι τον πρόλαβαν
+        halves.forEach((H, idx) => {
+          H.btns.forEach((b2, k) => { b2.disabled = true; if (q.opts[k][0] === q.a && q.opts[k][1] === q.b) b2.classList.add(idx === winner ? "ok" : "shown"); });
+          const msg = winner === null ? "🤝 ✖ ✖" : idx === winner ? "✔ +1 ⭐" : "⚡ " + (winner ? "🧒🏽" : "🧒") + " +1";
+          H.el.append(h("div", { class: "round-flag " + (winner === null ? "none" : idx === winner ? "win" : "lose") }, msg));
+        });
+        if (winner !== null) { halves[winner].el.classList.add("won"); halves[1 - winner].el.classList.add("beaten"); }
+        if (winner !== null) { const sEl = halves[winner].el.querySelector(".hs b"); if (sEl) { sEl.textContent = String(sc[winner]); sEl.classList.add("bump"); } }
         log.push({ pic: shapeSVG(q.kind, q.a, q.b, 46), ans: fracEl(q.a, q.b), who: winner === null ? "—" : winner ? "🧒🏽" : "🧒" });
         later(() => { i++; i < DUEL_N ? round() : finish(); }, 1400);
       }
@@ -1686,6 +1692,13 @@
   const SP_TIPS = ["🍕 ½ = ²⁄₄", "🍫 ¾ > ½", "🎧 👂 → 👆", "⚔️ 🧒 vs 🤖", "💡 → 🧠", "🏝️ → 🏫"];
   const spStart = Date.now();
   let spTick = null;
+  // 3D κλίση: ακολουθεί το δάχτυλο/ποντίκι ή την κλίση του κινητού
+  if (SP) {
+    const C3 = SP.querySelector(".sp-center");
+    const tilt = (x, y) => { if (C3 && Date.now() - spStart > 1300) C3.style.transform = `rotateY(${(x * 14).toFixed(1)}deg) rotateX(${(-y * 10).toFixed(1)}deg)`; };
+    SP.addEventListener("pointermove", e => tilt(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5));
+    window.addEventListener("deviceorientation", e => { if (SP.isConnected && e.gamma != null) tilt(Math.max(-1, Math.min(1, e.gamma / 30)) / 2, Math.max(-1, Math.min(1, (e.beta - 45) / 30)) / 2); });
+  }
   if (SP && !sessionStorage.getItem("pmbSplash")) {
     let k = 0;
     spTick = setInterval(() => { spSet(spPct + (spPct < 70 ? 4 : 1)); if (Date.now() - spStart > 650 * (k + 1)) { k++; SP.querySelector(".sp-tip").textContent = SP_TIPS[k % SP_TIPS.length]; } }, 120);

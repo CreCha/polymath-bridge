@@ -348,15 +348,52 @@ body{background:radial-gradient(circle at 12% -5%,#d7eeff 0,transparent 42%),rad
 .shape.build .slice.pop{animation:pop .3s ease}
 .shape.build .slice:focus-visible path{stroke:#1a4fd6;stroke-width:4}
 .target .nfrac{font-size:18px;margin-top:2px}
+
+.duo .half{position:relative}
+.opt.shown{border:3px dashed #2e7d32;background:#fff;box-shadow:0 5px 0 #c9d4e5;opacity:1}
+.duo .half.beaten{background:#f3f4f7}.duo .half.beaten .opt:not(.shown){opacity:.45}
+.round-flag{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:6px 18px;border-radius:20px;font-size:22px;font-weight:700;color:#fff;animation:pop2 .35s ease both;white-space:nowrap;direction:ltr;z-index:2}
+.round-flag.win{background:#2e7d32}.round-flag.lose{background:#5b6b86}.round-flag.none{background:#9aa5b8}
+.duo .hs b.bump{animation:pop2 .4s ease;color:#2e7d32}
+
+/* ===== 3D οθόνη έναρξης ===== */
+#splash{perspective:900px;perspective-origin:50% 40%}
+.sp-center{transform-style:preserve-3d;animation:flyin 1.3s cubic-bezier(.2,.9,.3,1.1) both;transition:transform .25s ease-out;will-change:transform}
+@keyframes flyin{from{transform:translateZ(-700px) rotateX(55deg);opacity:0}}
+.sp-logo{transform-style:preserve-3d;animation:card3d 1.4s cubic-bezier(.2,1.3,.4,1) .1s both,glowp 2.6s ease-in-out 1.5s infinite,sway3d 6s ease-in-out 1.5s infinite;transform:translateZ(60px)}
+@keyframes card3d{from{transform:translateZ(60px) rotateY(-200deg) scale(.6);opacity:0}}
+@keyframes sway3d{0%,100%{transform:translateZ(60px) rotateY(-10deg) rotateX(4deg)}50%{transform:translateZ(60px) rotateY(10deg) rotateX(-4deg)}}
+.sp-logo:after{content:"";position:absolute;inset:0;border-radius:28px;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.65) 45%,transparent 60%);background-size:250% 100%;animation:shine 3.2s ease-in-out 1.6s infinite;pointer-events:none}
+.sp-logo{position:relative}
+@keyframes shine{0%{background-position:150% 0}60%,100%{background-position:-60% 0}}
+.sp-title3d{position:relative;font-family:"PMB Round",system-ui,sans-serif;font-weight:700;font-size:clamp(26px,8vw,40px);letter-spacing:3px;transform:translateZ(90px) rotateX(18deg);transform-style:preserve-3d;animation:title3d 1s cubic-bezier(.2,1.4,.4,1) .6s both}
+@keyframes title3d{from{transform:translateZ(300px) rotateX(80deg);opacity:0}}
+.sp-title3d .t-front{position:relative;display:block;color:#ffd25e;text-shadow:0 1px 0 #f7b23b,0 2px 0 #f0a12f,0 3px 0 #e88f24,0 4px 0 #dd7c1b,0 5px 0 #cf6a14,0 6px 0 #b9570d,0 7px 0 #9c4508,0 8px 14px rgba(0,0,0,.55),0 0 24px rgba(255,190,90,.6)}
+.sp-title3d .t-front b{color:#8fd0ff;text-shadow:0 1px 0 #6bb7ee,0 2px 0 #4f9fdb,0 3px 0 #3a88c4,0 4px 0 #2b71a8,0 6px 10px rgba(0,0,0,.5)}
+.sp-title3d .t-back{position:absolute;inset:0;color:transparent;-webkit-text-stroke:2px rgba(143,208,255,.35);transform:translateZ(-30px) translateY(10px);filter:blur(1px)}
+.sp-bri{transform:translateZ(40px)}
+.sp-bar,.sp-go{transform:translateZ(30px)}
+.sp-floor{position:absolute;left:-50%;right:-50%;bottom:-10%;height:60%;background-image:linear-gradient(rgba(143,208,255,.35) 2px,transparent 2px),linear-gradient(90deg,rgba(143,208,255,.35) 2px,transparent 2px);background-size:60px 60px;transform:rotateX(72deg);transform-origin:50% 100%;animation:floor 2.2s linear infinite;mask-image:linear-gradient(to top,#000 20%,transparent 85%);-webkit-mask-image:linear-gradient(to top,#000 20%,transparent 85%)}
+@keyframes floor{to{background-position:0 60px}}
+.sp-coins i{position:absolute;width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:30px;color:#7a3e00;background:radial-gradient(circle at 35% 30%,#fff3b0,#ffd25e 45%,#e89a1c);box-shadow:inset 0 -5px 0 rgba(0,0,0,.18),0 0 18px rgba(255,210,94,.6);animation:coin 3s linear infinite;transform-style:preserve-3d}
+.sp-coins .c1{top:12%;left:8%}.sp-coins .c2{top:18%;right:9%;animation-delay:-.8s;width:52px;height:52px;font-size:26px}
+.sp-coins .c3{top:48%;left:4%;animation-delay:-1.6s;width:46px;height:46px;font-size:22px}.sp-coins .c4{top:56%;right:5%;animation-delay:-2.2s}
+@keyframes coin{0%,100%{transform:translateZ(80px) rotateY(-55deg) translateY(0)}50%{transform:translateZ(80px) rotateY(55deg) translateY(-14px)}}
+@media (prefers-reduced-motion:reduce){.sp-center,.sp-logo,.sp-title3d,.sp-coins i,.sp-floor{animation:none!important;transform:none!important}}
+.sp-go[hidden]{display:none!important}
+.sp-go:not([hidden]){animation:goin .5s cubic-bezier(.2,1.6,.4,1) both,pulse 1.1s ease-in-out .5s infinite}
+@keyframes goin{from{transform:translateZ(200px) scale(.3);opacity:0}}
 </style>
 </head>
 <body>
 <div id="splash" role="dialog" aria-label="PolyMath-Bridge – φόρτωση">
   <div class="sp-stars"></div>
   <div class="sp-float" aria-hidden="true"><span>½</span><span>¾</span><span>🍕</span><span>⅓</span><span>🍫</span><span>¼</span><span>⭐</span><span>⅔</span></div>
+  <div class="sp-floor" aria-hidden="true"></div>
+  <div class="sp-coins" aria-hidden="true"><i class="c1">½</i><i class="c2">¾</i><i class="c3">⅓</i><i class="c4">¼</i></div>
   <div class="sp-center">
     <div class="sp-logo"><img src="logo.jpg" alt="PolyMath-Bridge"></div>
-    <div class="sp-title">POLYMATH<b>·</b>BRIDGE</div>
+    <div class="sp-title3d" aria-label="PolyMath-Bridge"><span class="t-back" aria-hidden="true">POLYMATH·BRIDGE</span><span class="t-front">POLYMATH<b>·</b>BRIDGE</span></div>
     <div class="sp-langs" aria-hidden="true"><span>Γεια σου!</span><span lang="ar" dir="rtl">مرحبا!</span><span lang="fa" dir="rtl">سلام!</span></div>
     <div class="sp-bri" aria-hidden="true">
       <svg viewBox="0 0 100 100" width="96" height="96"><path d="M18 88 Q14 40 50 14 Q86 40 82 88 Z" fill="#e8892f"/><path d="M30 88 Q30 62 50 58 Q70 62 70 88 Z" fill="#fde7d3"/>
