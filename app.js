@@ -1197,6 +1197,8 @@
             h("span", { class: "emoji" }, "🤖" + B.em), h("span", { class: "lbl", style: "direction:ltr" }, "★".repeat(i + 1))))),
         h("button", { class: "big two", style: "width:100%", "aria-label": "Δύο παίκτες στην ίδια συσκευή", onclick: duelTwo },
           h("span", { class: "emoji" }, "🧒📱🧒"), h("span", { class: "lbl", style: "direction:ltr" }, "1 vs 1")),
+        h("button", { class: "big littleagents", style: "width:100%;margin-top:12px", "aria-label": "Μικροί Πράκτορες", onclick: ezSetup },
+          h("span", { class: "emoji" }, "🎯🐣🚙"), h("span", { class: "lbl" }, "Μικροί Πράκτορες · εύκολο")),
         h("button", { class: "big kingdom", style: "width:100%;margin-top:12px", "aria-label": "Μάχη του Βασιλείου", onclick: battleScreen },
           h("span", { class: "emoji" }, "🏰⚔️👑"), h("span", { class: "lbl" }, "Μάχη του Βασιλείου")),
         h("button", { class: "big hardest", style: "width:100%;margin-top:12px", "aria-label": "Το πιο δύσκολο επίπεδο του κόσμου", onclick: ltSetup },
@@ -1604,7 +1606,7 @@
     svg.innerHTML = g; return svg;
   }
   // ---- Γραφικά ----
-  function ltPlayerSVG(team, p, isBot) {
+  function ltPlayerSVG(team, p, isBot, hat) {
     const T = LT_TEAMS[team];
     const gun = { pistol: [26, 8], rifle: [44, 8], twin: [36, 12], sniper: [56, 7], plasma: [44, 14] }[p.weapon] || [26, 8];
     return `<g class="ltp">
@@ -1619,6 +1621,8 @@
       <path d="M-2,-132 L21,-132 Q22,-118 10,-116 L-2,-118 Z" fill="${T.g}" opacity=".85" class="visor"/>
       <path d="M-14,-146 L14,-146" stroke="${T.c}" stroke-width="4" stroke-linecap="round"/>
       ${isBot ? `<rect x="-6" y="-160" width="12" height="10" rx="2" fill="#9aa8bf"/><circle cx="0" cy="-163" r="3" fill="${T.g}"/>` : ""}
+      ${hat === "cap" ? `<path d="M-20,-128 Q-20,-152 0,-152 Q20,-152 20,-130 Z" fill="${T.c}"/><path d="M8,-131 L36,-128 L34,-122 L8,-124 Z" fill="${T.d}"/><circle cx="0" cy="-152" r="3" fill="${T.d}"/>` : ""}
+      ${hat === "beret" ? `<path d="M-22,-130 Q-24,-156 4,-156 Q26,-154 22,-136 Q4,-128 -22,-130 Z" fill="#6a3fa0"/><circle cx="-2" cy="-150" r="5" fill="#f2c230"/>` : ""}
       <path d="M10,-92 Q24,-84 30,-74" stroke="#39435a" stroke-width="11" stroke-linecap="round" fill="none"/>
       <g class="gun"><rect x="22" y="${-80 - gun[1] / 2}" width="${gun[0]}" height="${gun[1]}" rx="3" fill="#dfe5ee" stroke="#6d7a88" stroke-width="1.5"/>
         <rect x="26" y="-76" width="8" height="12" rx="2" fill="#6d7a88"/><circle cx="${22 + gun[0]}" cy="-80" r="4" fill="${T.g}" class="tip"/>
@@ -1911,6 +1915,197 @@
     renderShop();
     confetti(90);
     sayList([[winners.length ? "Συγχαρητήρια! Κερδίσατε!" : "Κέρδισαν τα ρομπότ. Πάμε ξανά;", "el"]]);
+  }
+
+  /* ================= 🎯 Μικροί Πράκτορες: εύκολη μάχη 1 vs 1 για μικρά παιδιά ================= */
+  const EZ_LEVELS = [{ em: "🐣", n: "Μικρός (5–6)" }, { em: "🦊", n: "Μεσαίος (7–9)" }, { em: "🦅", n: "Μεγάλος (10–12)" }];
+  const EZ_KEYS = [["a", "s", "d"], ["j", "k", "l"]];
+  const EZ_RANKS = [[0, "Στρατιώτης", ""], [2, "Λοχίας", "▲"], [4, "Αξιωματικός", "★"], [7, "Λοχαγός", "★★"], [10, "Στρατηγός", "★★★"]];
+  const ezRank = p => { let r = EZ_RANKS[0]; for (const x of EZ_RANKS) if ((p.wins || 0) >= x[0]) r = x; return r; };
+  const EZ_RECRUIT = [3, 6]; // νέος στρατιώτης στις 3 και στις 6 νίκες
+  const EZ_HATS = { helmet: { n: "Κράνος", em: "⛑️" }, cap: { n: "Καπέλο", em: "🧢" }, beret: { n: "Μπερές", em: "🎩" } };
+  const EZ_GIFTS = [
+    { k: "rifle", t: "weapon", em: "📡", n: "Μεγάλο λέιζερ", d: "πιο ωραίο όπλο" },
+    { k: "twin", t: "weapon", em: "⚡", n: "Διπλό λέιζερ", d: "δύο ακτίνες" },
+    { k: "plasma", t: "weapon", em: "🌀", n: "Λέιζερ-σπιράλ", d: "μπλε σπιράλ" },
+    { k: "car", t: "veh", em: "🚙", n: "Αυτοκινητάκι", d: "σταματά 1 βολή" },
+    { k: "shield", t: "gear", em: "🛡️", n: "Ασπίδα", d: "σταματά 1 βολή" },
+    { k: "wall", t: "gear", em: "🧱", n: "Τοιχάκι", d: "για κρυψώνα" }];
+  const EZ_THINGS = [["🍎", "μήλα"], ["⭐", "αστέρια"], ["🎈", "μπαλόνια"], ["🚗", "αυτοκινητάκια"], ["🐟", "ψαράκια"], ["🌸", "λουλούδια"], ["🧸", "αρκουδάκια"], ["🍓", "φράουλες"]];
+  async function ezState() {
+    let s = await DB.get("easytag");
+    if (!s || !s.p) s = { p: [0, 1].map(i => ({ name: i ? "Παίκτης 2" : "Αλέξανδρος", level: i ? 1 : 0, wins: 0, weapon: "pistol", gear: [], veh: "", soldiers: [], pending: 0 })) };
+    return s;
+  }
+  // Ερωτήσεις ανά επίπεδο: μεγάλες εικόνες, λίγες λέξεις, φωνή
+  function ezQ(level, n) {
+    const R = Math.random, pick = a => a[Math.floor(R() * a.length)], rnd = (a, b) => a + Math.floor(R() * (b - a + 1));
+    const [em, name] = pick(EZ_THINGS);
+    const row = (k, cls) => h("div", { class: "ezpics " + (cls || "") }, ...Array.from({ length: k }, () => h("span", null, em)));
+    const near = (ans, lo) => { const s = new Set([ans]); for (const d of [1, -1, 2, -2, 3]) { if (s.size >= 3) break; if (ans + d >= (lo ?? 1)) s.add(ans + d); } return [...s].map(v => ({ v })); };
+    let q;
+    if (level === 0) {
+      if (n < 4 || R() < 0.6) { const k = rnd(1, n < 4 ? 5 : 8); q = { say: "Πόσα " + name + " βλέπεις;", text: "Πόσα " + em + " ;", pic: row(k), ans: k }; }
+      else { const a = rnd(1, 3), b = rnd(1, 2); q = { say: a + " " + name + " και " + b + " " + name + ". Πόσα είναι μαζί;", text: a + " + " + b + " = ;", pic: h("div", { class: "ezsum" }, row(a), h("b", null, "+"), row(b, "b")), ans: a + b }; }
+      q.opts = shuffle(near(q.ans), rnd(1, 999));
+    } else if (level === 1) {
+      const t = pick(["add", "sub", "half", "frac"]);
+      if (t === "add") { const a = rnd(2, 6), b = rnd(1, 4); q = { say: a + " συν " + b + ";", text: a + " + " + b + " = ;", pic: h("div", { class: "ezsum" }, row(a), h("b", null, "+"), row(b, "b")), ans: a + b }; }
+      else if (t === "sub") { const a = rnd(4, 9), b = rnd(1, 3); q = { say: "Είχα " + a + " " + name + ". Έφυγαν " + b + ". Πόσα έμειναν;", text: a + " − " + b + " = ;", pic: h("div", { class: "ezpics" }, ...Array.from({ length: a }, (_, i) => h("span", { class: i >= a - b ? "gone" : "" }, em))), ans: a - b }; }
+      else if (t === "half") { const k = pick([2, 4, 6, 8]); q = { say: "Πόσα είναι τα μισά από " + k + " " + name + ";", text: "½ του " + k + " = ;", pic: row(k), ans: k / 2 }; }
+      if (q) q.opts = shuffle(near(q.ans), rnd(1, 999));
+      else { const b = pick([2, 3, 4]); q = { say: "Ποιο κλάσμα έχει χρώμα;", text: "Ποιο κλάσμα; ", pic: h("div", { class: "ezshape" }, shapeSVG(pick(["circle", "rect"]), 1, b, 130)), ans: null };
+        q.opts = shuffle([{ f: [1, b] }, ...[2, 3, 4].filter(x => x !== b).map(x => ({ f: [1, x] }))], rnd(1, 999)); q.okKey = "1/" + b; }
+    } else {
+      const L = ltQ(n + 2); q = { say: L.say, textNodes: L.text, pic: L.pic ? h("div", { class: "ezshape" }, L.pic()) : null, opts: L.opts, okIdx: L.ok };
+    }
+    if (q.okIdx === undefined) q.okIdx = q.opts.findIndex(o => q.okKey ? o.f && o.f.join("/") === q.okKey : o.v === q.ans);
+    return q;
+  }
+  async function ezSetup() {
+    setDir(null);
+    const st = await ezState();
+    const cards = st.p.map((p, i) => {
+      const nm = h("input", { class: "ezname", value: p.name, "aria-label": "Όνομα παίκτη " + (i + 1), maxlength: 16, oninput: () => { p.name = nm.value.trim() || ("Παίκτης " + (i + 1)); DB.set("easytag", st); } });
+      const R = ezRank(p);
+      return h("div", { class: "ezcard", style: "--tc:" + LT_TEAMS[i].c + ";--td:" + LT_TEAMS[i].d },
+        h("div", { class: "row", style: "justify-content:space-between" }, h("b", null, i ? "🟠" : "🔵"), h("span", { class: "rank" }, (R[2] ? R[2] + " " : "") + R[1])),
+        nm,
+        h("p", { class: "lbl2" }, "Επίπεδο"),
+        h("div", { class: "grid g3" }, ...EZ_LEVELS.map((L, k) => h("button", { class: "big ezlvl" + (p.level === k ? " sel" : ""), "aria-label": L.n, onclick: async () => { p.level = k; await DB.set("easytag", st); ezSetup(); } }, h("span", { class: "emoji" }, L.em), h("small", null, L.n)))),
+        h("p", { class: "ezkeys" }, "🎯 ", h("kbd", null, EZ_KEYS[i].join(" ").toUpperCase()), " ή πάτα τον στόχο"),
+        h("p", { class: "muted", style: "margin:4px 0 0" }, "🏆 " + (p.wins || 0) + " νίκες · 👥 ομάδα: " + (1 + p.soldiers.length)));
+    });
+    screen(topBar(duelMenu, h("div", { class: "row" }, h("span", { class: "emoji" }, "🎯"))),
+      h("div", { class: "card ezsetup" },
+        h("h2", { class: "center" }, "🎯 Μικροί Πράκτορες"),
+        h("p", { class: "center muted" }, "1 εναντίον 1 · βρες τον σωστό στόχο και ρίξε λέιζερ! · 5 ❤️ ο καθένας"),
+        h("div", { class: "ezcards" }, ...cards),
+        h("button", { class: "check", style: "margin-top:14px", "aria-label": "Ξεκίνα", onclick: () => ezGame(st) }, "🎯 ΠΑΜΕ!"),
+        h("button", { class: "small-btn", style: "margin-top:10px", "aria-label": "Από την αρχή", onclick: async () => { if (confirm("Μηδενισμός νικών, βαθμών και δώρων;")) { await DB.set("easytag", null); ezSetup(); } } }, "🔄 Από την αρχή")));
+  }
+  function ezGame(st) {
+    setDir(null);
+    let over = false;
+    const pl = st.p.map((p, i) => ({ p, i, hearts: 5 + p.soldiers.length, max: 5 + p.soldiers.length, blocks: (p.veh === "car" ? 1 : 0) + (p.gear.includes("shield") ? 1 : 0), n: 0, q: null, tries: 0, busy: false }));
+    const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 1000 440"); svg.setAttribute("class", "ltarena ezarena");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Η πόλη με τις δύο ομάδες");
+    svg.innerHTML = ltCitySVG() + `<g class="units"></g><g class="fx"></g>`;
+    const units = svg.querySelector(".units"), fx = svg.querySelector(".fx");
+    const lead = [], P = i => ({ x: i ? 1000 - LT_SLOTS[0].x : LT_SLOTS[0].x, y: LT_SLOTS[0].y });
+    pl.forEach(A => {
+      const draw = (slot, who, hat, isLead) => {
+        const s = LT_SLOTS[slot], x = A.i ? 1000 - s.x : s.x, g = document.createElementNS(ns, "g");
+        g.setAttribute("transform", `translate(${x},${s.y})`); g.setAttribute("class", "unit t" + A.i);
+        g.innerHTML = `<g transform="scale(${A.i ? -1 : 1},1)">${ltPlayerSVG(A.i, who, false, hat)}${isLead ? ltCoverSVG(A.i, who) : ""}</g>` +
+          (isLead ? `<g class="tag" transform="translate(0,-176)"><rect x="-60" y="-30" width="120" height="30" rx="9" fill="#0f1530" opacity=".75"/><text x="0" y="-10" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">${(ezRank(A.p)[2] ? ezRank(A.p)[2] + " " : "") + A.p.name.slice(0, 12)}</text></g>` : "");
+        units.append(g); return g;
+      };
+      A.p.soldiers.forEach((hat, k) => draw(k === 0 ? 2 : 1, { weapon: "pistol", gear: [], veh: "" }, hat, false));
+      lead[A.i] = draw(0, A.p, A.p.hat || "helmet", true);
+    });
+    const ord = [...units.children].sort((a, b) => +a.getAttribute("transform").split(",")[1].replace(")", "") - +b.getAttribute("transform").split(",")[1].replace(")", "")); ord.forEach(g => units.append(g));
+    function anim(i, cls, ms) { const el = lead[i] && lead[i].querySelector(".ltp"); if (!el) return; el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); setTimeout(() => el.classList.remove(cls), ms); }
+    function floatT(i, txt, col) { const p = P(i), t = document.createElementNS(ns, "text"); t.setAttribute("x", p.x); t.setAttribute("y", p.y - 215); t.setAttribute("text-anchor", "middle"); t.setAttribute("class", "ltf"); t.setAttribute("fill", col || "#fff"); t.textContent = txt; fx.append(t); setTimeout(() => t.remove(), 1200); }
+    function beam(i) {
+      const a = P(i), b = P(1 - i), x1 = a.x + (i ? -60 : 60), y1 = a.y - 80, x2 = b.x, y2 = b.y - 80, col = LT_TEAMS[i].g;
+      const g = document.createElementNS(ns, "g"); g.setAttribute("class", "beam");
+      g.innerHTML = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="14" opacity=".35" stroke-linecap="round" filter="url(#ltglow)"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="4" stroke-linecap="round"/>` +
+        (st.p[i].weapon === "twin" ? `<line x1="${x1}" y1="${y1 - 12}" x2="${x2}" y2="${y2 - 10}" stroke="${col}" stroke-width="4"/>` : "") +
+        [0, 1, 2, 3, 4, 5].map(k => `<circle cx="${x2}" cy="${y2}" r="4" fill="${col}" class="spark" style="--dx:${Math.cos(k) * 34}px;--dy:${Math.sin(k * 2) * 30}px"/>`).join("");
+      fx.append(g); setTimeout(() => g.remove(), 560);
+    }
+    const hearts = pl.map(A => h("div", { class: "ezhearts", "aria-label": "Καρδιές" }));
+    function drawHearts(A) { hearts[A.i].replaceChildren(...Array.from({ length: A.max }, (_, k) => h("span", { class: k < A.hearts ? "on" : "off" }, k < A.hearts ? "❤️" : "🤍")), ...(A.blocks ? [h("span", { class: "blk" }, "🛡️×" + A.blocks)] : [])); }
+    const panels = pl.map(A => {
+      const qBox = h("div", { class: "ezq" }), targets = h("div", { class: "eztargets" });
+      const el = h("div", { class: "ezpanel", style: "--tc:" + LT_TEAMS[A.i].c + ";--td:" + LT_TEAMS[A.i].d },
+        h("div", { class: "ezhead" }, h("b", null, (A.i ? "🟠 " : "🔵 ") + A.p.name), hearts[A.i]), qBox, targets);
+      return { el, qBox, targets };
+    });
+    function newQ(A) {
+      if (over) return;
+      A.q = ezQ(A.p.level, A.n++); A.tries = 0; A.busy = false;
+      const Pn = panels[A.i], q = A.q;
+      Pn.qBox.replaceChildren(
+        h("div", { class: "ezqtext" }, ...(q.textNodes || [h("span", null, q.text)]), speakBtn(q.say, "el", "Άκουσε")),
+        q.pic || "");
+      Pn.targets.replaceChildren(...q.opts.map((o, k) => h("button", { class: "eztarget", "aria-label": "Στόχος " + (o.f ? o.f.join(" / ") : o.v), onclick: () => shoot(A, k) },
+        h("kbd", null, EZ_KEYS[A.i][k].toUpperCase()), o.f ? fracEl(o.f[0], o.f[1]) : h("span", { class: "ezn" }, String(o.v)))));
+      sayList([[q.say, "el"]]);
+    }
+    function shoot(A, k) {
+      if (over || A.busy || !A.q) return;
+      const btn = panels[A.i].targets.children[k]; if (!btn) return;
+      if (k !== A.q.okIdx) {
+        A.tries++; beep(false); btn.classList.remove("miss"); void btn.offsetWidth; btn.classList.add("miss");
+        if (A.tries >= 2) panels[A.i].targets.children[A.q.okIdx].classList.add("hint");
+        sayList([["Ξαναδοκίμασε!", "el"]]); return;
+      }
+      A.busy = true; btn.classList.add("bull"); celebrate(false);
+      const D = pl[1 - A.i];
+      anim(A.i, "pop", 600); ltZap(760, 0, st.p[A.i].weapon === "twin" ? 2 : 1);
+      setTimeout(() => {
+        beam(A.i);
+        if (D.blocks > 0) { D.blocks--; floatT(1 - A.i, "🛡️", "#bfe6ff"); anim(1 - A.i, "duck", 500); }
+        else { D.hearts--; floatT(1 - A.i, "💥", "#fff"); anim(1 - A.i, "hit", 500); }
+        drawHearts(D);
+        if (D.hearts <= 0) { over = true; lead[1 - A.i].classList.add("out"); floatT(1 - A.i, "OUT 😅", "#ffe07f"); beep(true, true); later(() => ezWin(st, A.i), 1700); return; }
+        later(() => newQ(A), 900);
+      }, 300);
+    }
+    const tok = SCREEN + 1;
+    const onKey = e => {
+      if (SCREEN !== tok) return window.removeEventListener("keydown", onKey);
+      const key = e.key.toLowerCase();
+      for (let i = 0; i < 2; i++) { const k = EZ_KEYS[i].indexOf(key); if (k >= 0) { e.preventDefault(); shoot(pl[i], k); return; } }
+    };
+    window.addEventListener("keydown", onKey);
+    screen(h("div", { class: "battle lt ez" },
+      h("div", { class: "btop" }, h("button", { class: "icon-btn", "aria-label": "Πίσω", onclick: ezSetup }, "⬅️"), h("b", null, "🎯 Μικροί Πράκτορες"), h("span")),
+      h("div", { class: "arena-wrap lt" }, svg),
+      h("div", { class: "ezgrid" }, panels[0].el, panels[1].el)));
+    pl.forEach(drawHearts);
+    newQ(pl[0]); later(() => newQ(pl[1]), 1600);
+  }
+  async function ezWin(st, w) {
+    setDir(null);
+    const W = st.p[w], L = st.p[1 - w];
+    const before = ezRank(W)[1]; W.wins = (W.wins || 0) + 1; const R = ezRank(W), up = R[1] !== before;
+    const recruit = EZ_RECRUIT.includes(W.wins) && W.soldiers.length < 2;
+    await DB.set("easytag", st); markDay();
+    const owns = c => c.t === "weapon" ? W.weapon === c.k : c.t === "veh" ? W.veh === c.k : W.gear.includes(c.k);
+    const choices = shuffle(EZ_GIFTS.filter(c => !owns(c)), Date.now() % 997).slice(0, 3);
+    const area = h("div", { class: "ezreward" }), after = h("div", { class: "row", style: "justify-content:center;margin-top:14px", hidden: true },
+      h("button", { class: "big", style: "min-width:150px", "aria-label": "Ξανά", onclick: () => ezGame(st) }, "🎯 Ξανά!"),
+      h("button", { class: "big", style: "min-width:110px", "aria-label": "Ρυθμίσεις", onclick: ezSetup }, "⚙️"),
+      h("button", { class: "big", style: "min-width:90px", "aria-label": "Μενού", onclick: menuScreen }, "🏠"));
+    function stepGift() {
+      if (!choices.length) return stepRecruit();
+      area.replaceChildren(h("p", { class: "ezwho" }, "🎁 " + W.name + ", διάλεξε δώρο:"),
+        h("div", { class: "cards" }, ...choices.map(c => h("button", { class: "rcard", "aria-label": c.n, onclick: async () => {
+          if (c.t === "weapon") W.weapon = c.k; else if (c.t === "veh") W.veh = c.k; else W.gear.push(c.k);
+          await DB.set("easytag", st); beep(true, true); confetti(40); stepRecruit(c); } },
+          h("span", { class: "rem" }, c.em), h("b", null, c.n), h("small", null, c.d)))));
+    }
+    function stepRecruit(got) {
+      const msg = got ? h("p", null, "✅ " + W.name + " → ", h("b", null, got.em + " " + got.n)) : null;
+      if (!recruit) { area.replaceChildren(...[msg, h("p", null, "💪 " + L.name + ": μπράβο για την προσπάθεια! Την επόμενη φορά θα τα καταφέρεις!")].filter(Boolean)); after.hidden = false; return; }
+      area.replaceChildren(...[msg, h("p", { class: "ezwho" }, "👥 Νέος στρατιώτης έρχεται στην ομάδα σου! Διάλεξε ποιον:"),
+        h("div", { class: "cards" }, ...Object.entries(EZ_HATS).map(([k, x]) => h("button", { class: "rcard leader", "aria-label": x.n, onclick: async () => {
+          W.soldiers.push(k); await DB.set("easytag", st); beep(true, true); confetti(50);
+          area.replaceChildren(...[msg, h("p", null, "👥 Η ομάδα σου έχει τώρα " + (1 + W.soldiers.length) + " στρατιώτες! (+1 ❤️)"), h("p", null, "💪 " + L.name + ": μπράβο για την προσπάθεια!")].filter(Boolean)); after.hidden = false; } },
+          (() => { const s = document.createElementNS(ns, "svg"); s.setAttribute("viewBox", "-40 -175 90 180"); s.setAttribute("width", "70"); s.innerHTML = ltPlayerSVG(w, { weapon: "pistol" }, false, k); return s; })(), h("b", null, x.n))))].filter(Boolean));
+    }
+    const hero = document.createElementNS(ns, "svg"); hero.setAttribute("viewBox", "-60 -185 130 195"); hero.setAttribute("width", "120"); hero.innerHTML = ltPlayerSVG(w, W, false, W.hat || "helmet");
+    screen(topBar(ezSetup, h("div", { class: "row" }, h("span", { class: "emoji" }, "🏆"))),
+      h("div", { class: "card center ezwin" },
+        h("div", { class: "kingtalk", style: "justify-content:center" }, hero,
+          h("div", { class: "bubble" }, h("p", null, "🏆 " + W.name + " κέρδισε!"),
+            h("p", { class: "sub" }, up ? "🎖️ Έγινες " + R[1] + "! " + R[2] : "🎖️ " + R[1] + " · " + W.wins + " νίκες" + (EZ_RANKS.find(x => x[0] > W.wins) ? " (επόμενος βαθμός σε " + (EZ_RANKS.find(x => x[0] > W.wins)[0] - W.wins) + ")" : "")))),
+        area, after));
+    stepGift(); confetti(80);
+    sayList([["Μπράβο " + W.name + "! Κέρδισες!", "el"]]);
   }
 
   // Όλες οι φράσεις που μπορεί να πει η εφαρμογή (για τα ενσωματωμένα ηχητικά)
