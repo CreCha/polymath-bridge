@@ -452,6 +452,66 @@ body{background:radial-gradient(circle at 12% -5%,#d7eeff 0,transparent 42%),rad
 @media (prefers-reduced-motion:reduce){.arena *,.rcard,.chest *{animation:none!important;opacity:1!important}}
 .app.wide{max-width:1120px}
 .bopt{padding-top:20px}.bopt kbd{top:3px;left:50%;transform:translateX(-50%)}
+
+/* ===== 🌆 Το πιο δύσκολο επίπεδο του κόσμου ===== */
+.hardest{flex-direction:column;border-color:#7a3d8f;background:linear-gradient(135deg,#241b55,#7a3d8f 60%,#ff9a6b);box-shadow:0 5px 0 #1a1340;color:#fff}
+.hardest .lbl{font-weight:800;color:#fff;text-shadow:0 2px 0 #1a1340;letter-spacing:.3px}
+.lt-setup h2{font-family:"PMB Round",system-ui,sans-serif;color:#3b2a7a}
+.lbl2{font-weight:800;color:#1d3a66;margin:12px 0 6px}
+.ltsz{min-height:64px;font-size:22px}.ltsz.sel{border-color:#7a3d8f;background:linear-gradient(180deg,#f4eaff,#e2ccff);box-shadow:0 5px 0 #4a2a78}
+.ltsz:disabled{opacity:.35}
+.ltroster{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.ltteam{border:3px solid var(--tc);border-radius:18px;padding:8px 10px;background:#fff}
+.ltteam>b{display:block;margin-bottom:6px;color:var(--tc)}
+.ltrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 0;border-top:1px dashed #e3e8f2}
+.ltrow kbd{font:700 12px system-ui;background:#1d3a66;color:#fff;border-radius:6px;padding:2px 6px;direction:ltr}
+.ltrow small{color:#7a5600;font-weight:700}.ltrow.bot{color:#5b6478}
+.arena-wrap.lt{border-color:#2b2161;box-shadow:0 12px 34px rgba(36,27,85,.45)}
+.ltarena{display:block;width:100%;height:auto}
+.ltarena .ltp{transform-box:fill-box;transform-origin:50% 100%;animation:ltidle 1.8s ease-in-out infinite}
+.ltarena .unit.t1 .ltp{animation-delay:-.9s}
+@keyframes ltidle{50%{transform:translateY(4px)}}
+.ltarena .ltp.pop{animation:ltpop .6s ease}
+@keyframes ltpop{0%{transform:translateY(0)}30%,70%{transform:translateY(-26px)}100%{transform:translateY(0)}}
+.ltarena .ltp.hit{animation:lthit .5s ease}
+@keyframes lthit{0%,100%{transform:none;filter:none}25%{transform:translateX(-14px);filter:brightness(2) saturate(.3)}}
+.ltarena .ltp.duck{animation:ltduck .7s ease}
+@keyframes ltduck{40%{transform:translateY(22px) scaleY(.9)}}
+.ltarena .led{transition:opacity .3s}
+.ltarena .tip{animation:tipglow 1s ease-in-out infinite alternate}@keyframes tipglow{to{opacity:.35}}
+.ltarena .unit.out .ltp{filter:grayscale(1) brightness(.75);opacity:.55;animation:none;transform:translateY(16px)}
+.ltarena .unit.out .tag{opacity:.4}
+.ltarena .cover.broken{opacity:.35;transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(.55)}
+.ltarena .beam{animation:beamfade .5s ease-out forwards}@keyframes beamfade{0%{opacity:1}100%{opacity:0}}
+.ltarena .spark{animation:spark .5s ease-out forwards}@keyframes spark{to{transform:translate(var(--dx),var(--dy));opacity:0}}
+.ltarena .ltf{font:800 26px "PMB Round",system-ui,sans-serif;stroke:#0f1530;stroke-width:5px;paint-order:stroke;transform-box:fill-box;transform-origin:50% 50%;animation:dmgup 1.2s ease-out forwards}
+.ltarena .plane.ltr{animation:fly 1.6s linear forwards}.ltarena .plane.rtl{animation:flyr 1.6s linear forwards}
+@keyframes fly{from{transform:translateX(-120px)}to{transform:translateX(1100px)}}
+@keyframes flyr{from{transform:translateX(1100px) scaleX(-1)}to{transform:translateX(-120px) scaleX(-1)}}
+.ltarena .drone{animation:dronebob 1.4s ease-in-out infinite}@keyframes dronebob{50%{transform:translate(-20px,-198px)}}
+.ltarena .mayor .wave,.ltarena .pm .wave{transform-box:fill-box;transform-origin:0 100%;animation:wave2 1.6s ease-in-out infinite alternate}
+.ltstage .waving{transform-box:fill-box;transform-origin:0 100%;animation:wave2 .5s ease-in-out infinite alternate}
+@keyframes wave2{to{transform:rotate(-25deg)}}
+.ltphase b{background:#241b55;color:#ffe07f;border-radius:14px;padding:4px 12px;font-size:15px;white-space:nowrap}
+.ltgrid{display:grid;grid-template-columns:1fr minmax(240px,320px) 1fr;gap:12px;align-items:start}
+.ltcol{display:flex;flex-direction:column;gap:10px}
+.ltq{background:#fff;border-radius:24px;padding:10px 12px;border:3px solid #d9cff3;box-shadow:0 8px 20px rgba(36,27,85,.15);text-align:center}
+.lttimer{height:8px;border-radius:4px;background:#eee8fb;overflow:hidden;margin-bottom:8px}.lttimer i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff9a6b,#7a3d8f)}
+.ltqtext{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;font-size:20px;font-weight:700;color:#241b55;min-height:56px}
+.ltqtext .icon-btn{width:40px;height:40px;min-height:0;font-size:16px}
+.ltqtext .frac{font-size:24px}.eqs{font-size:24px;margin:0 2px}
+.frac.q .n{color:#7a3d8f}
+.ltqpic{display:flex;justify-content:center;margin-top:6px}
+.bopt .num{font-size:30px;font-weight:800;color:#241b55}
+.ltpanel .bbtns{grid-template-columns:repeat(3,1fr)}
+.ltwin .kingtalk{justify-content:center}
+.ltwho{font-size:20px;margin:12px 0 4px}
+.ltcat .cards{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.ltcat .rcard:disabled{opacity:.45!important;cursor:default}
+@media (max-width:820px){.ltgrid{grid-template-columns:1fr 1fr}.ltq{grid-column:1/-1;grid-row:1}.ltroster{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.ltarena *{animation:none!important}}
+[hidden]{display:none!important}
+@media (max-width:600px){.btop b{font-size:15px;flex:1;text-align:center;line-height:1.2}.ltphase b{font-size:12px;padding:3px 8px}}
 </style>
 </head>
 <body>

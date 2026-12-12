@@ -1199,6 +1199,8 @@
           h("span", { class: "emoji" }, "🧒📱🧒"), h("span", { class: "lbl", style: "direction:ltr" }, "1 vs 1")),
         h("button", { class: "big kingdom", style: "width:100%;margin-top:12px", "aria-label": "Μάχη του Βασιλείου", onclick: battleScreen },
           h("span", { class: "emoji" }, "🏰⚔️👑"), h("span", { class: "lbl" }, "Μάχη του Βασιλείου")),
+        h("button", { class: "big hardest", style: "width:100%;margin-top:12px", "aria-label": "Το πιο δύσκολο επίπεδο του κόσμου", onclick: ltSetup },
+          h("span", { class: "emoji" }, "🌆⚡✈️"), h("span", { class: "lbl" }, "Το πιο δύσκολο επίπεδο του κόσμου")),
         h("p", { class: "muted", style: "direction:ltr;margin-top:12px" }, "🏆 " + st.w + " · 🤝 " + st.d + " · 🤖 " + st.l)));
   }
   function duelBot(level) {
@@ -1532,6 +1534,383 @@
         grid, result,
         h("button", { class: "small-btn", style: "margin-top:14px", "aria-label": "Από την αρχή", onclick: async () => { if (confirm("Μηδενισμός όπλων και βαθμών;")) { await DB.set("battle", null); battleScreen(); } } }, "🔄 Από την αρχή")));
     sayList([[C.ui.el.win, "el"]]);
+  }
+
+  /* ================= 🌆 Το πιο δύσκολο επίπεδο του κόσμου: Laser Tag στην πόλη ================= */
+  const LT_TEAMS = [{ n: "Μπλε ομάδα", c: "#2f7bff", d: "#174a9e", g: "#7fe3ff" }, { n: "Πορτοκαλί ομάδα", c: "#ff7a1a", d: "#a8470a", g: "#ffe07f" }];
+  const LT_KEYS = [["q", "w", "e"], ["i", "o", "p"], ["z", "x", "c"], ["b", "n", "m"]];
+  const LT_WEAP = {
+    pistol: { n: "Λέιζερ πιστόλι", em: "🔫", dmg: 12, d: "δύναμη 12" },
+    rifle: { n: "Λέιζερ τουφέκι", em: "📡", dmg: 16, d: "δύναμη 16" },
+    twin: { n: "Διπλό λέιζερ", em: "⚡", dmg: 9, shots: 2, d: "2 βολές × 9" },
+    sniper: { n: "Λέιζερ ακριβείας", em: "🎯", dmg: 22, d: "δύναμη 22" },
+    plasma: { n: "Κανόνι πλάσματος", em: "🌀", dmg: 28, d: "δύναμη 28" }
+  };
+  const LT_GEAR = {
+    shield: { n: "Ασπίδα ενέργειας", em: "🛡️", d: "μπλοκάρει 1 χτύπημα" },
+    vest: { n: "Γιλέκο+", em: "🦺", d: "+25 ενέργεια" },
+    boots: { n: "Μπότες ταχύτητας", em: "👟", d: "διπλή βολή αν απαντήσεις πρώτος" },
+    wall: { n: "Τοίχος", em: "🧱", d: "κάλυψη 45 αντί για 25" }
+  };
+  const LT_VEH = {
+    car: { n: "Θωρακισμένο όχημα", em: "🚙", d: "κάλυψη 60 και +4 δύναμη" },
+    drone: { n: "Drone", em: "🛸", d: "κάθε 3η σωστή: έξτρα βολή" },
+    plane: { n: "Αεροπλάνο", em: "✈️", d: "κάθε 3η σωστή: χτυπά όλους τους αντιπάλους" }
+  };
+  const LT_RANKS = [["Δόκιμος", "", "Δόκιμο"], ["Πράκτορας", "★", "Πράκτορα"], ["Αρχηγός ομάδας", "★★", "Αρχηγό ομάδας"], ["Στρατηγός της πόλης", "★★★", "Στρατηγό της πόλης"], ["Θρύλος", "🏅", "Θρύλο"]];
+  const ltRank = p => LT_RANKS[Math.min(p.wins || 0, LT_RANKS.length - 1)];
+  const LT_SLOTS = [{ x: 175, y: 392 }, { x: 300, y: 336 }, { x: 105, y: 312 }];
+  async function ltState() {
+    let s = await DB.get("lasertag");
+    if (!s || !s.p) s = { p: [0, 1, 2, 3].map(i => ({ name: "Παίκτης " + (i + 1), weapon: "pistol", gear: [], veh: "", wins: 0 })), cfg: { size: 2, humans: 2 } };
+    return s;
+  }
+  // ---- Μαθηματικά: πιο δύσκολα, ανεβαίνουν σταδιακά (6–12 ετών) ----
+  function ltQ(n) {
+    const R = Math.random, pick = a => a[Math.floor(R() * a.length)], F = (a, b) => ({ f: [a, b] }), V = v => ({ v });
+    const types = n < 2 ? ["id", "cmp"] : n < 6 ? ["id", "cmp", "eq", "of"] : ["cmp", "eq", "of", "add", "add"];
+    const t = pick(types); let q;
+    const uniq = (ans, cands) => { const out = [ans], seen = new Set([JSON.stringify(ans)]); for (const c of cands) { const k = JSON.stringify(c); if (!seen.has(k) && out.length < 3 && (c.f ? c.f[0] > 0 && c.f[1] > 0 : c.v > 0)) { seen.add(k); out.push(c); } } return out; };
+    if (t === "id") {
+      const b = pick([3, 4, 5, 6, 8, 10, 12]), a = 1 + Math.floor(R() * (b - 1)), kind = b > 8 ? "rect" : pick(["circle", "rect"]);
+      q = { text: [h("span", null, "Ποιο κλάσμα είναι χρωματισμένο;")], say: "Ποιο κλάσμα είναι χρωματισμένο;", pic: () => shapeSVG(kind, a, b, 96), ans: F(a, b), c: [F(b - a, b), F(a, b + 1), F(a + 1 < b ? a + 1 : a - 1, b), F(b, a + b)] };
+    } else if (t === "cmp") {
+      const fr = []; while (fr.length < 3) { const b = pick([2, 3, 4, 5, 6, 8]), a = 1 + Math.floor(R() * (b - 1)); if (!fr.some(x => Math.abs(x[0] / x[1] - a / b) < 1e-9)) fr.push([a, b]); }
+      const mx = fr.reduce((m, x) => x[0] / x[1] > m[0] / m[1] ? x : m);
+      q = { text: [h("span", null, "Ποιο κλάσμα είναι το μεγαλύτερο;")], say: "Ποιο κλάσμα είναι το μεγαλύτερο;", ans: F(...mx), c: fr.filter(x => x !== mx).map(x => F(...x)) };
+    } else if (t === "eq") {
+      const b = pick([2, 3, 4, 5]), a = 1 + Math.floor(R() * (b - 1)), k = pick([2, 3, 4]), ans = a * k;
+      q = { text: [fracEl(a, b), h("span", { class: "eqs" }, " = "), h("span", { class: "frac q" }, h("span", { class: "n" }, "?"), h("span", { class: "d" }, String(b * k)))], say: a + "/" + b + " ίσον πόσα " + (b * k) + "α;", ans: V(ans), c: [V(ans + 1), V(a + k), V(ans - 1), V(b * k - ans)] };
+    } else if (t === "of") {
+      const b = pick([2, 3, 4, 5, 6]), m = 2 + Math.floor(R() * 5), a = 1 + Math.floor(R() * (b - 1)), N = b * m;
+      q = { text: [h("span", null, "Το "), fracEl(a, b), h("span", null, " του " + N + " = ;")], say: "Πόσο είναι το " + a + "/" + b + " του " + N + ";", pic: () => dotsSVG(N, b, a), ans: V(a * m), c: [V(m), V(a * m + m), V(N - a * m), V(a + m)] };
+    } else {
+      const b = pick([5, 6, 7, 8, 9, 10]), a1 = 1 + Math.floor(R() * (b - 2)), a2 = 1 + Math.floor(R() * (b - 1 - a1)), s = a1 + a2;
+      q = { text: [fracEl(a1, b), h("span", { class: "eqs" }, " + "), fracEl(a2, b), h("span", { class: "eqs" }, " = ;")], say: a1 + "/" + b + " συν " + a2 + "/" + b + ";", ans: F(s, b), c: [F(s, 2 * b), F(s + 1 <= b ? s + 1 : s - 1, b), F(a1 * a2, b)] };
+    }
+    const opts = shuffle(uniq(q.ans, q.c), Math.floor(R() * 999));
+    q.opts = opts; q.ok = opts.findIndex(o => JSON.stringify(o) === JSON.stringify(q.ans));
+    return q;
+  }
+  // Κουκκίδες σε ομάδες: «το a/b του N»
+  function dotsSVG(N, b, a) {
+    const m = N / b, svg = document.createElementNS(ns, "svg"), W = b * (m > 4 ? 46 : 38) + 8, rows = Math.ceil(m / 2), H = rows * 18 + 20;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", Math.min(300, W * 1.4)); svg.setAttribute("aria-hidden", "true");
+    let g = "", gw = (W - 8) / b;
+    for (let i = 0; i < b; i++) {
+      g += `<rect x="${4 + i * gw + 2}" y="4" width="${gw - 4}" height="${H - 8}" rx="8" fill="${i < a ? "#fff1dc" : "#f3f5f9"}" stroke="${i < a ? "#e8892f" : "#c9d3e3"}" stroke-width="2" stroke-dasharray="${i < a ? "0" : "4 3"}"/>`;
+      for (let k = 0; k < m; k++) g += `<circle cx="${4 + i * gw + gw / 2 + (k % 2 ? 7 : -7) * (m > 1 ? 1 : 0)}" cy="${16 + Math.floor(k / 2) * 18}" r="6" fill="${i < a ? "#e8892f" : "#9aa8bf"}"/>`;
+    }
+    svg.innerHTML = g; return svg;
+  }
+  // ---- Γραφικά ----
+  function ltPlayerSVG(team, p, isBot) {
+    const T = LT_TEAMS[team];
+    const gun = { pistol: [26, 8], rifle: [44, 8], twin: [36, 12], sniper: [56, 7], plasma: [44, 14] }[p.weapon] || [26, 8];
+    return `<g class="ltp">
+      <ellipse cx="0" cy="2" rx="36" ry="7" fill="#000" opacity=".28"/>
+      <rect x="-14" y="-46" width="12" height="42" rx="5" fill="#2c3445"/><rect x="3" y="-46" width="12" height="42" rx="5" fill="#2c3445"/>
+      <rect x="-18" y="-8" width="17" height="9" rx="4" fill="#f4f6fa"/><rect x="2" y="-8" width="18" height="9" rx="4" fill="#f4f6fa"/>
+      <rect x="-20" y="-104" width="40" height="62" rx="12" fill="#39435a"/>
+      <rect x="-17" y="-100" width="34" height="46" rx="9" fill="${T.d}" stroke="${T.c}" stroke-width="2"/>
+      ${[0, 1, 2, 3].map(i => `<circle class="led l${i}" cx="${i % 2 ? 8 : -8}" cy="${-90 + Math.floor(i / 2) * 18}" r="5" fill="${T.g}"/>`).join("")}
+      <circle cx="0" cy="-124" r="18" fill="#e9c4a0"/>
+      <path d="M-19,-126 Q-19,-148 0,-148 Q19,-148 20,-128 L20,-122 L-19,-122 Z" fill="#2c3445"/>
+      <path d="M-2,-132 L21,-132 Q22,-118 10,-116 L-2,-118 Z" fill="${T.g}" opacity=".85" class="visor"/>
+      <path d="M-14,-146 L14,-146" stroke="${T.c}" stroke-width="4" stroke-linecap="round"/>
+      ${isBot ? `<rect x="-6" y="-160" width="12" height="10" rx="2" fill="#9aa8bf"/><circle cx="0" cy="-163" r="3" fill="${T.g}"/>` : ""}
+      <path d="M10,-92 Q24,-84 30,-74" stroke="#39435a" stroke-width="11" stroke-linecap="round" fill="none"/>
+      <g class="gun"><rect x="22" y="${-80 - gun[1] / 2}" width="${gun[0]}" height="${gun[1]}" rx="3" fill="#dfe5ee" stroke="#6d7a88" stroke-width="1.5"/>
+        <rect x="26" y="-76" width="8" height="12" rx="2" fill="#6d7a88"/><circle cx="${22 + gun[0]}" cy="-80" r="4" fill="${T.g}" class="tip"/>
+        ${p.weapon === "twin" ? `<rect x="22" y="-90" width="${gun[0] - 6}" height="5" rx="2" fill="#dfe5ee"/>` : ""}${p.weapon === "plasma" ? `<circle cx="40" cy="-80" r="5" fill="${T.g}" opacity=".8"/>` : ""}</g>
+      <circle cx="29" cy="-74" r="6" fill="#e9c4a0"/>
+    </g>`;
+  }
+  function ltCoverSVG(team, P) {
+    const T = LT_TEAMS[team];
+    if (P.veh === "car") return `<g class="cover car"><rect x="-6" y="-58" width="96" height="44" rx="12" fill="#56606f" stroke="#2c3445" stroke-width="3"/><rect x="8" y="-74" width="56" height="22" rx="8" fill="#6b7686" stroke="#2c3445" stroke-width="3"/>
+      <rect x="14" y="-70" width="20" height="13" rx="3" fill="#bfe6fb"/><rect x="38" y="-70" width="20" height="13" rx="3" fill="#bfe6fb"/><rect x="-6" y="-40" width="96" height="7" fill="${T.c}"/>
+      <circle cx="16" cy="-12" r="12" fill="#1f2530"/><circle cx="68" cy="-12" r="12" fill="#1f2530"/><circle cx="16" cy="-12" r="5" fill="#9aa8bf"/><circle cx="68" cy="-12" r="5" fill="#9aa8bf"/></g>`;
+    if (P.gear.includes("wall")) return `<g class="cover"><rect x="18" y="-66" width="58" height="64" rx="4" fill="#c9cdd3" stroke="#8a919b" stroke-width="3"/>
+      ${[0, 1, 2, 3].map(r => `<path d="M18,${-50 + r * 16} h58" stroke="#8a919b" stroke-width="2"/>`).join("")}<path d="M18,-64 l14,0 l-14,14 Z M50,-64 l14,0 l-14,14Z" fill="${T.c}" opacity=".8"/></g>`;
+    return `<g class="cover"><rect x="22" y="-40" width="40" height="38" rx="3" fill="#b47a3c" stroke="#6e4720" stroke-width="3"/><path d="M22,-40 L62,-2 M62,-40 L22,-2" stroke="#6e4720" stroke-width="3"/>
+      <rect x="34" y="-70" width="32" height="30" rx="3" fill="#c48a4a" stroke="#6e4720" stroke-width="3"/><path d="M34,-55 h32" stroke="#6e4720" stroke-width="2"/></g>`;
+  }
+  function ltCitySVG() {
+    let win = "";
+    const bld = [[0, 70, 120, 230], [110, 40, 90, 260], [190, 100, 110, 200], [290, 60, 80, 240], [620, 70, 90, 230], [700, 30, 110, 270], [800, 90, 90, 210], [880, 50, 120, 250]];
+    for (const [x, y, w, hh] of bld) for (let yy = y + 14; yy < y + hh - 20; yy += 22) for (let xx = x + 10; xx < x + w - 14; xx += 18)
+      win += `<rect x="${xx}" y="${yy}" width="9" height="12" rx="1.5" fill="${(xx * 7 + yy * 13) % 5 < 2 ? "#ffe9a3" : "#3b3a6b"}" opacity=".9"/>`;
+    return `<defs><linearGradient id="ltsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241b55"/><stop offset=".6" stop-color="#7a3d8f"/><stop offset="1" stop-color="#ff9a6b"/></linearGradient>
+        <linearGradient id="ltst" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4f63"/><stop offset="1" stop-color="#2d3142"/></linearGradient>
+        <filter id="ltglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <rect width="1000" height="440" fill="url(#ltsky)"/>
+      <g fill="#fff" opacity=".8">${[[60, 30], [210, 18], [420, 40], [560, 22], [780, 14], [930, 36], [350, 12]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.6"/>`).join("")}</g>
+      <circle cx="500" cy="64" r="26" fill="#ffe3b3" opacity=".9"/>
+      <g fill="#33295e">${bld.map(([x, y, w, hh]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}"/>`).join("")}</g>${win}
+      <g filter="url(#ltglow)"><rect x="128" y="64" width="54" height="22" rx="5" fill="none" stroke="#ff4fd8" stroke-width="3"/><text x="155" y="81" text-anchor="middle" font-size="14" font-weight="700" fill="#ff9ff0">½ PIZZA</text>
+        <rect x="712" y="50" width="86" height="24" rx="5" fill="none" stroke="#42f5e0" stroke-width="3"/><text x="755" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#b8fff6">LASER ¾</text></g>
+      <g class="podium" transform="translate(500,248)">
+        <rect x="-110" y="-10" width="220" height="40" rx="6" fill="#2b3150" stroke="#ffd25e" stroke-width="3"/><text x="0" y="16" text-anchor="middle" font-size="16" font-weight="700" fill="#ffd25e">LASER CUP</text>
+        <path d="M-120,-118 h240 v-14 h-240 Z" fill="#d6452f"/><path d="M-120,-118 h240" stroke="#fff" stroke-width="2" stroke-dasharray="10 10"/>
+        ${pmSVG(-40, -10, false)}${pmSVG(42, -10, true)}
+      </g>
+      <rect x="0" y="282" width="1000" height="158" fill="url(#ltst)"/>
+      <path d="M0,282 H1000" stroke="#7d8398" stroke-width="4"/>
+      ${[60, 220, 380, 540, 700, 860].map(x => `<rect x="${x}" y="356" width="60" height="7" rx="3" fill="#e9e3c9" opacity=".6"/>`).join("")}
+      <g>${[40, 960].map(x => `<rect x="${x - 3}" y="170" width="6" height="114" fill="#2a2f40"/><path d="M${x},172 q${x < 500 ? 22 : -22},-6 ${x < 500 ? 30 : -30},4" stroke="#2a2f40" stroke-width="5" fill="none"/><circle cx="${x < 500 ? x + 30 : x - 30}" cy="178" r="7" fill="#fff3b0" filter="url(#ltglow)"/>`).join("")}</g>`;
+  }
+  // Πρωθυπουργός / Δήμαρχος (φανταστικοί χαρακτήρες καρτούν)
+  function pmSVG(x, y, mayor) {
+    return `<g class="${mayor ? "mayor" : "pm"}" transform="translate(${x},${y})">
+      <path d="M-20,0 Q-22,-42 0,-48 Q22,-42 20,0 Z" fill="${mayor ? "#3c4a63" : "#1f2a44"}"/><path d="M-6,-46 L0,-30 L6,-46 Z" fill="#fff"/><path d="M-2,-44 L0,-22 L2,-44 Z" fill="${mayor ? "#2e7d32" : "#c0392b"}"/>
+      ${mayor ? `<path d="M-16,-40 L14,-8" stroke="#f2c230" stroke-width="6"/>` : ""}
+      <circle cx="0" cy="-60" r="13" fill="#e9c4a0"/><path d="M-13,-64 Q-12,-76 0,-76 Q12,-76 13,-64 Q6,-70 -13,-64 Z" fill="${mayor ? "#5b3b26" : "#9aa1ad"}"/>
+      ${mayor ? "" : `<rect x="-10" y="-63" width="8" height="5" rx="2" fill="none" stroke="#1b2740" stroke-width="1.5"/><rect x="2" y="-63" width="8" height="5" rx="2" fill="none" stroke="#1b2740" stroke-width="1.5"/>`}
+      <path d="M-5,-53 Q0,-49 5,-53" stroke="#7a3b2a" stroke-width="1.8" fill="none"/>
+      <path class="wave" d="M18,-38 Q30,-52 28,-66" stroke="${mayor ? "#3c4a63" : "#1f2a44"}" stroke-width="7" stroke-linecap="round" fill="none"/></g>`;
+  }
+  function ltZap(f, t0, n) { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); for (let i = 0; i < (n || 1); i++) { tone(f, t0 + i * 0.09, 0.14, 0.05, "sawtooth"); tone(f * 1.5, t0 + i * 0.09 + 0.02, 0.1, 0.04, "square"); } } catch (e) { } }
+
+  // ---- Ρυθμίσεις: πόσοι ανά ομάδα, πόσοι άνθρωποι ----
+  async function ltSetup() {
+    setDir(null);
+    const st = await ltState(); const cfg = st.cfg || { size: 2, humans: 2 };
+    const sizeBtns = [1, 2, 3].map(n => h("button", { class: "big ltsz" + (cfg.size === n ? " sel" : ""), "aria-label": n + " εναντίον " + n, onclick: () => { cfg.size = n; cfg.humans = Math.min(cfg.humans, 2 * n); st.cfg = cfg; DB.set("lasertag", st).then(ltSetup); } }, h("b", { style: "direction:ltr" }, n + " vs " + n)));
+    const humBtns = [2, 3, 4].map(n => h("button", { class: "big ltsz" + (cfg.humans === n ? " sel" : ""), disabled: n > 2 * cfg.size, "aria-label": n + " παίκτες", onclick: () => { cfg.humans = n; st.cfg = cfg; DB.set("lasertag", st).then(ltSetup); } }, h("b", null, "🧒×" + n)));
+    const roster = [0, 1].map(team => {
+      const humans = [0, 1, 2, 3].filter(i => i < cfg.humans && i % 2 === team), bots = cfg.size - humans.length;
+      return h("div", { class: "ltteam", style: "--tc:" + LT_TEAMS[team].c },
+        h("b", null, (team ? "🟠 " : "🔵 ") + LT_TEAMS[team].n),
+        ...humans.map(i => { const p = st.p[i], R = ltRank(p); return h("div", { class: "ltrow" }, h("span", null, "🧒 " + p.name), h("kbd", null, LT_KEYS[i].join(" ").toUpperCase()), h("small", null, (R[1] ? R[1] + " " : "") + R[0])); }),
+        ...Array.from({ length: bots }, () => h("div", { class: "ltrow bot" }, h("span", null, "🤖 Ρομπότ"), h("small", null, "δυνατό!"))));
+    });
+    screen(topBar(duelMenu, h("div", { class: "row" }, h("span", { class: "emoji" }, "🌆"))),
+      h("div", { class: "card lt-setup" },
+        h("h2", { class: "center" }, "🌆 Το πιο δύσκολο επίπεδο του κόσμου"),
+        h("p", { class: "center muted" }, "Laser tag στην πόλη · κρυψώνες · οχήματα · ✈️ · μαθηματικά"),
+        h("p", { class: "lbl2" }, "Ομάδες"), h("div", { class: "grid g3" }, ...sizeBtns),
+        h("p", { class: "lbl2" }, "Παίκτες (οι υπόλοιποι είναι ρομπότ)"), h("div", { class: "grid g3" }, ...humBtns),
+        h("div", { class: "ltroster" }, ...roster),
+        h("p", { class: "muted center", style: "margin:6px 0 12px" }, "🏋️ Πρώτα 5 ερωτήσεις εκπαίδευσης: κάθε σωστή = +10 ⚡ ενέργεια για τη μάχη"),
+        h("button", { class: "check", "aria-label": "Ξεκίνα", onclick: () => ltGame(st, cfg) }, "🏋️ → 🌆  ΠΑΜΕ!")));
+  }
+
+  // ---- Το παιχνίδι: εκπαίδευση (5 ερωτήσεις) και μετά μάχη ----
+  function ltGame(st, cfg) {
+    setDir(null);
+    const parts = [];
+    for (let team = 0; team < 2; team++) {
+      const humans = [0, 1, 2, 3].filter(i => i < cfg.humans && i % 2 === team);
+      for (let s = 0; s < cfg.size; s++) {
+        const hi = humans[s], P = hi !== undefined ? st.p[hi] : { name: "Ρομπότ", weapon: ["rifle", "pistol", "sniper"][s % 3], gear: s === 1 ? ["wall"] : [], veh: "", wins: 0 };
+        parts.push({ team, slot: s, human: hi !== undefined, hi, P, bonus: 0, correct: 0, out: false, answered: false });
+      }
+    }
+    let phase = "train", round = 0, rt = 0, over = false;
+    const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 1000 440"); svg.setAttribute("class", "ltarena");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Πόλη με δύο ομάδες laser tag");
+    svg.innerHTML = ltCitySVG() + `<g class="units"></g><g class="fx"></g>`;
+    const units = svg.querySelector(".units"), fx = svg.querySelector(".fx");
+    const pos = A => { const s = LT_SLOTS[A.slot]; return { x: A.team ? 1000 - s.x : s.x, y: s.y }; };
+    function drawUnits() {
+      units.innerHTML = "";
+      [...parts].sort((a, b) => pos(a).y - pos(b).y).forEach(A => {
+        const p = pos(A), g = document.createElementNS(ns, "g");
+        g.setAttribute("transform", `translate(${p.x},${p.y})`); g.setAttribute("class", "unit t" + A.team + (A.out ? " out" : ""));
+        g.innerHTML = `<g transform="scale(${A.team ? -1 : 1},1)">${ltPlayerSVG(A.team, A.P, !A.human)}${ltCoverSVG(A.team, A.P)}${A.P.veh === "drone" ? `<g class="drone" transform="translate(-20,-190)"><rect x="-14" y="-4" width="28" height="8" rx="4" fill="#39435a"/><path d="M-22,-8 h14 M8,-8 h14" stroke="#9aa8bf" stroke-width="3" class="rot"/><circle cx="0" cy="4" r="3" fill="${LT_TEAMS[A.team].g}"/></g>` : ""}</g>
+          <g class="tag" transform="translate(0,-176)"><rect x="-44" y="-30" width="88" height="34" rx="8" fill="#0f1530" opacity=".72"/>
+          <text x="0" y="-15" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${A.human ? (A.hi + 1) + ". " : "🤖 "}${A.human ? A.P.name.replace("Παίκτης ", "Π") : "Bot"}</text>
+          <rect x="-38" y="-9" width="76" height="6" rx="3" fill="#39435a"/><rect class="en" x="-38" y="-9" width="76" height="6" rx="3" fill="${LT_TEAMS[A.team].g}"/>
+          <rect x="-38" y="-2" width="76" height="4" rx="2" fill="#39435a"/><rect class="cv" x="-38" y="-2" width="76" height="4" rx="2" fill="#c48a4a"/></g>`;
+        A.g = g; units.append(g); updBars(A);
+      });
+    }
+    function updBars(A) {
+      if (!A.g) return;
+      const en = A.g.querySelector(".en"), cv = A.g.querySelector(".cv");
+      if (en) en.setAttribute("width", 76 * Math.max(0, A.energy ?? A.max ?? 1) / (A.max || 1));
+      if (cv) cv.setAttribute("width", A.coverMax ? 76 * Math.max(0, A.cover) / A.coverMax : 0);
+      const lit = Math.ceil(4 * Math.max(0, A.energy ?? 1) / (A.max || 1));
+      A.g.querySelectorAll(".led").forEach((l, i) => l.style.opacity = i < lit ? 1 : .15);
+    }
+    function anim(A, cls, ms) { const el = A.g && A.g.querySelector(".ltp"); if (!el) return; el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); setTimeout(() => el.classList.remove(cls), ms); }
+    function floatT(A, txt, col) { const p = pos(A), t = document.createElementNS(ns, "text"); t.setAttribute("x", p.x); t.setAttribute("y", p.y - 210); t.setAttribute("text-anchor", "middle"); t.setAttribute("class", "ltf"); t.setAttribute("fill", col || "#fff"); t.textContent = txt; fx.append(t); setTimeout(() => t.remove(), 1200); }
+    function beam(A, B, col) {
+      const a = pos(A), b = pos(B), x1 = a.x + (A.team ? -60 : 60), y1 = a.y - 80, x2 = b.x, y2 = b.y - 80;
+      const g = document.createElementNS(ns, "g"); g.setAttribute("class", "beam");
+      g.innerHTML = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="12" opacity=".35" stroke-linecap="round" filter="url(#ltglow)"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+        ${[0, 1, 2, 3, 4, 5].map(i => `<circle cx="${x2}" cy="${y2}" r="3" fill="${col}" class="spark" style="--dx:${Math.cos(i) * 30}px;--dy:${Math.sin(i * 2) * 26}px"/>`).join("")}`;
+      fx.append(g); setTimeout(() => g.remove(), 520);
+    }
+    function hit(A, B, dmg) {
+      if (B.out) return;
+      if (B.shield > 0) { B.shield--; floatT(B, "🛡️", "#bfe6ff"); anim(B, "duck", 500); return; }
+      let rest = dmg; if (B.cover > 0) { const c = Math.min(B.cover, rest); B.cover -= c; rest -= c; if (B.cover <= 0) { floatT(B, "📦💥", "#ffd2a0"); const cvEl = B.g.querySelector(".cover"); if (cvEl) cvEl.classList.add("broken"); } }
+      B.energy -= rest; anim(B, "hit", 500); floatT(B, "-" + dmg, rest ? "#fff" : "#ffd2a0"); updBars(B);
+      if (B.energy <= 0) { B.out = true; B.g.classList.add("out"); floatT(B, "OUT 😅", "#ffe07f"); }
+    }
+    const alive = t => parts.filter(x => x.team === t && !x.out);
+    function shoot(A, first) {
+      const foes = alive(1 - A.team); if (!foes.length) return;
+      const W = LT_WEAP[A.P.weapon] || LT_WEAP.pistol;
+      let shots = (W.shots || 1) + (first && A.P.gear.includes("boots") ? 1 : 0), dmg = W.dmg + (A.P.veh === "car" ? 4 : 0);
+      if (first) { dmg = Math.round(dmg * 1.25); floatT(A, "⚡ 1ος!", "#ffe07f"); }
+      anim(A, "pop", 600); ltZap(first ? 880 : 700, 0, shots);
+      for (let s = 0; s < shots; s++) setTimeout(() => { const live = alive(1 - A.team); if (!live.length) return; const B = live[Math.floor(Math.random() * live.length)]; beam(A, B, LT_TEAMS[A.team].g); hit(A, B, dmg); checkWin(); }, 120 + s * 260);
+      A.correct++;
+      if (A.correct % 3 === 0 && A.P.veh === "drone") setTimeout(() => { const live = alive(1 - A.team); if (!live.length) return; const B = live[0]; floatT(A, "🛸", "#fff"); beam(A, B, "#b8fff6"); hit(A, B, 10); checkWin(); }, 700);
+      if (A.correct % 3 === 0 && A.P.veh === "plane") setTimeout(() => airStrike(A), 650);
+    }
+    function airStrike(A) {
+      const pl = document.createElementNS(ns, "g"); pl.setAttribute("class", "plane " + (A.team ? "rtl" : "ltr"));
+      pl.innerHTML = `<g transform="translate(0,90)"><path d="M0,0 L60,-6 L76,0 L60,6 Z" fill="#e3e8f2" stroke="#6d7a88" stroke-width="2"/><path d="M26,-4 L14,-26 L24,-26 L42,-4 Z M26,4 L14,26 L24,26 L42,4 Z" fill="${LT_TEAMS[A.team].c}"/><path d="M4,-2 L-6,-14 L2,-14 L10,-2Z" fill="${LT_TEAMS[A.team].c}"/></g>`;
+      fx.append(pl); ltZap(440, 0, 3); setTimeout(() => pl.remove(), 1600);
+      alive(1 - A.team).forEach((B, i) => setTimeout(() => { const p = pos(B), g = document.createElementNS(ns, "g"); g.setAttribute("class", "beam");
+        g.innerHTML = `<line x1="${p.x}" y1="96" x2="${p.x}" y2="${p.y - 60}" stroke="${LT_TEAMS[A.team].g}" stroke-width="14" opacity=".4" filter="url(#ltglow)"/><line x1="${p.x}" y1="96" x2="${p.x}" y2="${p.y - 60}" stroke="#fff" stroke-width="3"/>`;
+        fx.append(g); setTimeout(() => g.remove(), 500); hit(A, B, 10); checkWin(); }, 500 + i * 200));
+      floatT(A, "✈️ Αεροπορική βοήθεια!", "#fff");
+    }
+    function checkWin() {
+      if (over) return;
+      for (const t of [0, 1]) if (!alive(t).length) { over = true; rt++; status.textContent = "🏆 " + LT_TEAMS[1 - t].n + "!"; beep(true, true); later(() => ltWin(st, cfg, 1 - t, parts), 1700); return; }
+    }
+    // ---- UI ----
+    const qText = h("div", { class: "ltqtext" }), qPic = h("div", { class: "ltqpic" }), timer = h("div", { class: "lttimer" }, h("i"));
+    const phaseTag = h("div", { class: "ltphase" });
+    const status = h("div", { class: "bstatus", "aria-live": "polite" });
+    const panels = parts.filter(A => A.human).map(A => {
+      const btns = [0, 1, 2].map(k => h("button", { class: "opt bopt", "aria-label": "Παίκτης " + (A.hi + 1) + " επιλογή " + (k + 1), onclick: () => answer(A, k) }));
+      const gear = h("div", { class: "gear" });
+      const el = h("div", { class: "bpanel ltpanel", style: "--pc:" + LT_TEAMS[A.team].c + ";--pd:" + LT_TEAMS[A.team].d },
+        h("div", { class: "bhead" }, h("b", null, (A.team ? "🟠 " : "🔵 ") + A.P.name), h("span", { class: "rank" }, (ltRank(A.P)[1] ? ltRank(A.P)[1] + " " : "") + ltRank(A.P)[0])),
+        gear, h("div", { class: "bbtns" }, ...btns));
+      A.panel = { el, btns, gear }; return A;
+    });
+    function setGear(A) {
+      const W = LT_WEAP[A.P.weapon] || LT_WEAP.pistol, chips = [h("span", null, W.em + " " + W.n)];
+      A.P.gear.forEach(k => LT_GEAR[k] && chips.push(h("span", null, LT_GEAR[k].em + " " + LT_GEAR[k].n)));
+      if (A.P.veh && LT_VEH[A.P.veh]) chips.push(h("span", null, LT_VEH[A.P.veh].em + " " + LT_VEH[A.P.veh].n));
+      if (phase === "train") chips.push(h("span", { class: "sh" }, "⚡ +" + A.bonus));
+      A.panel.gear.replaceChildren(...chips);
+    }
+    function startBattle() {
+      phase = "battle"; round = 0;
+      parts.forEach(A => {
+        const P = A.P, botBonus = A.human ? 0 : 30;
+        A.max = 60 + A.bonus + botBonus + Math.min(P.wins || 0, 4) * 5 + (P.gear.includes("vest") ? 25 : 0); A.energy = A.max;
+        A.coverMax = P.veh === "car" ? 60 : P.gear.includes("wall") ? 45 : 25; A.cover = A.coverMax;
+        A.shield = P.gear.includes("shield") ? 1 : 0; A.correct = 0;
+      });
+      drawUnits();
+      phaseTag.replaceChildren(h("b", null, "🌆 ΜΑΧΗ!"));
+      status.textContent = "🌆 Κρυφτείτε πίσω από την κάλυψη και απαντήστε πρώτοι!";
+      panels.forEach(setGear);
+      later(nextQ, 1200);
+    }
+    function nextQ() {
+      if (over || phase === "switch") return;
+      if (phase === "train" && round >= 5) {
+        rt++; phase = "switch";
+        status.textContent = "🏋️ Τέλος εκπαίδευσης! " + panels.map(A => A.P.name + " ⚡+" + A.bonus).join(" · ");
+        qText.replaceChildren(h("b", null, "🌆 Πάμε στην πόλη!")); qPic.replaceChildren(); panels.forEach(A => A.panel.btns.forEach(b => { b.disabled = true; b.replaceChildren(); }));
+        return later(startBattle, 2200);
+      }
+      const q = ltQ(phase === "train" ? round : round + 3); A_q = q; round++;
+      const my = ++rt;
+      if (phase === "train") phaseTag.replaceChildren(h("b", null, "🏋️ Εκπαίδευση " + round + " / 5"));
+      else phaseTag.replaceChildren(h("b", null, "🌆 Γύρος " + round));
+      qText.replaceChildren(...q.text, speakBtn(q.say, "el", "Άκουσε την ερώτηση"));
+      qPic.replaceChildren(...(q.pic ? [q.pic()] : []));
+      parts.forEach(A => A.answered = A.out);
+      panels.forEach(A => {
+        A.panel.el.classList.toggle("locked", A.out);
+        A.panel.btns.forEach((b, k) => { b.className = "opt bopt"; b.disabled = A.out; const o = q.opts[k]; b.hidden = !o;
+          if (o) b.replaceChildren(h("kbd", null, LT_KEYS[A.hi][k].toUpperCase()), o.f ? fracEl(o.f[0], o.f[1]) : h("span", { class: "num" }, String(o.v))); });
+      });
+      firstDone = false;
+      const T = phase === "train" ? 14000 : 12000;
+      const bar = timer.querySelector("i"); bar.style.transition = "none"; bar.style.width = "100%"; void bar.offsetWidth; bar.style.transition = "width " + T + "ms linear"; bar.style.width = "0%";
+      parts.filter(A => !A.human && !A.out).forEach(A => later(() => { if (my !== rt || A.answered || A_q !== q) return; const ok = Math.random() < 0.78; answer(A, ok ? q.ok : (q.ok + 1) % q.opts.length); }, 2600 + Math.random() * 4200));
+      later(() => endRound(my), T);
+      if (phase === "train" && round === 1) sayList([[q.say, "el"]]);
+    }
+    let A_q = null, firstDone = false;
+    function answer(A, k) {
+      if (over || A.answered || A.out || !A_q || !A_q.opts[k]) return;
+      A.answered = true;
+      const ok = k === A_q.ok;
+      if (A.panel) { A.panel.btns[k].classList.add(ok ? "ok" : "bad"); A.panel.btns.forEach(b => b.disabled = true); }
+      if (ok) {
+        const first = !firstDone; firstDone = true;
+        if (phase === "train") { A.bonus += 10; if (A.g) floatT(A, "+10 ⚡", "#ffe07f"); beep(true); if (A.panel) setGear(A); }
+        else shoot(A, first);
+      } else { if (A.human) beep(false); if (phase !== "train") { anim(A, "duck", 700); floatT(A, "💫", "#fff"); } }
+      if (parts.every(x => x.answered || x.out)) { const my = rt; later(() => endRound(my), 1300); }
+    }
+    function endRound(my) {
+      if (over || my !== rt || phase === "switch") return; rt++;
+      if (A_q) panels.forEach(A => A.panel.btns.forEach((b, k) => { b.disabled = true; if (k === A_q.ok) b.classList.add("ok"); }));
+      later(nextQ, 1000);
+    }
+    const tok = SCREEN + 1;
+    const onKey = e => {
+      if (SCREEN !== tok) return window.removeEventListener("keydown", onKey);
+      const key = e.key.toLowerCase();
+      for (const A of panels) { const k = LT_KEYS[A.hi].indexOf(key); if (k >= 0) { e.preventDefault(); answer(A, k); return; } }
+    };
+    window.addEventListener("keydown", onKey);
+    const cols = [0, 1].map(t => h("div", { class: "ltcol" }, ...panels.filter(A => A.team === t).map(A => A.panel.el)));
+    screen(h("div", { class: "battle lt" },
+      h("div", { class: "btop" }, h("button", { class: "icon-btn", "aria-label": "Πίσω", onclick: ltSetup }, "⬅️"), h("b", null, "🌆 Το πιο δύσκολο επίπεδο του κόσμου"), phaseTag),
+      h("div", { class: "arena-wrap lt" }, svg), status,
+      h("div", { class: "ltgrid" }, cols[0], h("div", { class: "ltq" }, timer, qText, qPic), cols[1])));
+    parts.forEach(A => { A.max = 1; A.energy = 1; A.coverMax = 0; A.cover = 0; });
+    drawUnits(); panels.forEach(setGear);
+    status.textContent = "🏋️ Εκπαίδευση: 5 ερωτήσεις. Κάθε σωστή = +10 ⚡";
+    later(nextQ, 700);
+  }
+
+  // ---- 🏅 Απονομή: ο Πρωθυπουργός προάγει, οι νικητές διαλέγουν ό,τι θέλουν ----
+  async function ltWin(st, cfg, team, parts) {
+    setDir(null);
+    const winners = parts.filter(A => A.human && A.team === team), losers = parts.filter(A => A.human && A.team !== team);
+    const promos = winners.map(A => { const before = ltRank(A.P)[0]; A.P.wins = (A.P.wins || 0) + 1; return { A, up: before !== ltRank(A.P)[0] }; });
+    await DB.set("lasertag", st); markDay();
+    const catalog = [...Object.entries(LT_WEAP).map(([k, x]) => ({ t: "weapon", k, ...x })), ...Object.entries(LT_GEAR).map(([k, x]) => ({ t: "gear", k, ...x })), ...Object.entries(LT_VEH).map(([k, x]) => ({ t: "veh", k, ...x }))];
+    const owns = (P, c) => c.t === "weapon" ? P.weapon === c.k : c.t === "gear" ? P.gear.includes(c.k) : P.veh === c.k;
+    const give = (P, c) => { if (c.t === "weapon") P.weapon = c.k; else if (c.t === "gear") P.gear.push(c.k); else P.veh = c.k; };
+    let wi = 0;
+    const who = h("p", { class: "ltwho" }), shop = h("div", { class: "ltshop" }), log = h("div", { class: "bresult" });
+    const after = h("div", { class: "row", style: "justify-content:center;margin-top:12px", hidden: true },
+      h("button", { class: "big", style: "min-width:150px", "aria-label": "Νέα μάχη", onclick: () => ltGame(st, cfg) }, "🌆 Νέα μάχη"),
+      h("button", { class: "big", style: "min-width:120px", "aria-label": "Ρυθμίσεις", onclick: ltSetup }, "⚙️"),
+      h("button", { class: "big", style: "min-width:100px", "aria-label": "Μενού", onclick: menuScreen }, "🏠"));
+    function renderShop() {
+      if (wi >= winners.length) {
+        const CONSOL = ["rifle", "twin", "shield", "vest", "boots", "wall"];
+        losers.forEach(A => { const opts = catalog.filter(c => CONSOL.includes(c.k) && !owns(A.P, c)); if (opts.length) { const c = opts[Math.floor(Math.random() * opts.length)]; give(A.P, c); log.append(h("p", null, "🎁 " + A.P.name + " (δώρο παρηγοριάς) → ", h("b", null, c.em + " " + c.n))); } });
+        DB.set("lasertag", st); who.replaceChildren(h("b", null, "✅ Έτοιμοι για την επόμενη μάχη!")); shop.replaceChildren(); after.hidden = false; return;
+      }
+      const A = winners[wi];
+      who.replaceChildren("🛍️ ", h("b", null, A.P.name), ", διάλεξε ό,τι θέλεις:");
+      shop.replaceChildren(...["weapon", "gear", "veh"].map(t => h("div", { class: "ltcat" }, h("p", { class: "lbl2" }, t === "weapon" ? "🔫 Λέιζερ" : t === "gear" ? "🧰 Εξοπλισμός" : "🚀 Οχήματα"),
+        h("div", { class: "cards" }, ...catalog.filter(c => c.t === t).map(c => { const own = owns(A.P, c);
+          return h("button", { class: "rcard " + (t === "veh" ? "leader" : ""), disabled: own, style: "opacity:1;animation:none", "aria-label": c.n + ": " + c.d, onclick: async () => {
+            give(A.P, c); beep(true, true); confetti(40); log.append(h("p", null, "🏅 " + A.P.name + " → ", h("b", null, c.em + " " + c.n))); wi++; await DB.set("lasertag", st); renderShop(); } },
+            h("span", { class: "rem" }, c.em), h("b", null, c.n), h("small", null, own ? "✔ το έχεις" : c.d)); })))));
+    }
+    const stage = document.createElementNS(ns, "svg"); stage.setAttribute("viewBox", "-110 -95 220 110"); stage.setAttribute("width", "220"); stage.setAttribute("class", "ltstage");
+    stage.innerHTML = `<rect x="-105" y="-6" width="210" height="18" rx="5" fill="#2b3150" stroke="#ffd25e" stroke-width="2"/>${pmSVG(-40, -6, false)}${pmSVG(42, -6, true)}<text x="0" y="8" text-anchor="middle" font-size="10" font-weight="700" fill="#ffd25e">LASER CUP</text>`;
+    stage.querySelectorAll(".wave").forEach(w => w.classList.add("waving"));
+    const promoText = promos.map(({ A, up }) => up ? A.P.name + ": σε προάγω σε " + ltRank(A.P)[2] + "! " + ltRank(A.P)[1] : A.P.name + ": μπράβο, " + ltRank(A.P)[0] + "!").join(" · ") || "Μπράβο στα ρομπότ! Την επόμενη φορά νικάτε εσείς!";
+    screen(topBar(ltSetup, h("div", { class: "row" }, h("span", { class: "emoji" }, "🏅"))),
+      h("div", { class: "card center ltwin" },
+        h("div", { class: "kingtalk" }, stage, h("div", { class: "bubble" }, h("p", null, "🏆 " + LT_TEAMS[team].n + "!"), h("p", { class: "sub" }, "🎙️ Πρωθυπουργός: " + promoText))),
+        who, shop, log, after));
+    renderShop();
+    confetti(90);
+    sayList([[winners.length ? "Συγχαρητήρια! Κερδίσατε!" : "Κέρδισαν τα ρομπότ. Πάμε ξανά;", "el"]]);
   }
 
   // Όλες οι φράσεις που μπορεί να πει η εφαρμογή (για τα ενσωματωμένα ηχητικά)
