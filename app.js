@@ -360,7 +360,7 @@
   let SCREEN = 0;
   // Το token διαβάζεται στο επόμενο tick, αφού έχει εμφανιστεί η οθόνη που φτιάχνεται τώρα
   const later = (fn, ms) => setTimeout(() => { const tok = SCREEN; setTimeout(() => { if (tok === SCREEN) fn(); }, ms); }, 0);
-  function screen(...kids) { SCREEN++; stopSound(); closeSheet(); $app.replaceChildren(...kids.filter(k => k != null && k !== false)); window.scrollTo(0, 0); }
+  function screen(...kids) { SCREEN++; stopSound(); closeSheet(); $app.classList.toggle("wide", kids.some(k => k && k.classList && k.classList.contains("battle"))); $app.replaceChildren(...kids.filter(k => k != null && k !== false)); window.scrollTo(0, 0); }
   function topBar(back, extra) {
     return h("div", { class: "top" },
       back ? h("button", { class: "icon-btn", "aria-label": "Πίσω", onclick: back }, "⬅️") : h("span"),
@@ -1197,6 +1197,8 @@
             h("span", { class: "emoji" }, "🤖" + B.em), h("span", { class: "lbl", style: "direction:ltr" }, "★".repeat(i + 1))))),
         h("button", { class: "big two", style: "width:100%", "aria-label": "Δύο παίκτες στην ίδια συσκευή", onclick: duelTwo },
           h("span", { class: "emoji" }, "🧒📱🧒"), h("span", { class: "lbl", style: "direction:ltr" }, "1 vs 1")),
+        h("button", { class: "big kingdom", style: "width:100%;margin-top:12px", "aria-label": "Μάχη του Βασιλείου", onclick: battleScreen },
+          h("span", { class: "emoji" }, "🏰⚔️👑"), h("span", { class: "lbl" }, "Μάχη του Βασιλείου")),
         h("p", { class: "muted", style: "direction:ltr;margin-top:12px" }, "🏆 " + st.w + " · 🤝 " + st.d + " · 🤖 " + st.l)));
   }
   function duelBot(level) {
@@ -1309,6 +1311,227 @@
       confetti(80);
     }
     round();
+  }
+
+  /* ================= 🏰 Μάχη του Βασιλείου: σπαθιά + κλάσματα, 2 παίκτες ================= */
+  const WEAPONS = {
+    wood: { n: "Ξύλινο σπαθί", em: "🪵", dmg: 12, tier: 0 },
+    sword: { n: "Σιδερένιο σπαθί", em: "🗡️", dmg: 16, tier: 1 },
+    spear: { n: "Δόρυ", em: "🔱", dmg: 18, tier: 2, first: true },
+    axe: { n: "Τσεκούρι", em: "🪓", dmg: 21, tier: 2 },
+    magic: { n: "Μαγικό σπαθί", em: "✨", dmg: 26, tier: 3 }
+  };
+  const LEADERS = {
+    none: { n: "Χωρίς αρχηγό", em: "", hp: 0, dmg: 0, shield: 0 },
+    captain: { n: "Λοχαγός", em: "🎖️", hp: 20, dmg: 0, shield: 0, d: "+20 ζωή" },
+    knight: { n: "Ιππότης", em: "🐴", hp: 0, dmg: 6, shield: 0, d: "+6 δύναμη" },
+    general: { n: "Στρατηγός", em: "🛡️", hp: 10, dmg: 0, shield: 1, d: "+10 ζωή, μπλοκάρει 1 χτύπημα" }
+  };
+  const RANKS = [["Στρατιώτης", "", "Στρατιώτη"], ["Αξιωματικός", "★", "Αξιωματικό"], ["Αρχηγός", "★★", "Αρχηγό"], ["Ιππότης του Βασιλιά", "★★★", "Ιππότη του Βασιλιά"], ["Θρύλος", "👑", "Θρύλο"]];
+  const rankOf = p => RANKS[Math.min(p.wins, RANKS.length - 1)];
+  const WDESC = w => "δύναμη " + w.dmg + (w.first ? " · διπλό 1ο χτύπημα" : "");
+  const P_COLORS = [{ c: "#2f6fd6", d: "#1b4a99", n: "Μπλε", keys: ["A", "S", "D"] }, { c: "#d6452f", d: "#982b1b", n: "Κόκκινος", keys: ["J", "K", "L"] }];
+  const BKEYS = [["a", "s", "d"], ["j", "k", "l"]], BKEYS_ALT = [["1", "2", "3"], ["arrowleft", "arrowdown", "arrowright"]];
+  async function battleState() {
+    let s = await DB.get("battle");
+    if (!s || !s.p) s = { p: [0, 1].map(i => ({ name: "Παίκτης " + (i + 1), weapon: "wood", leader: "none", wins: 0 })) };
+    return s;
+  }
+  function weaponSVG(k) {
+    switch (k) {
+      case "sword": return `<rect x="-3" y="-8" width="6" height="16" rx="2" fill="#6b4423"/><rect x="-12" y="-12" width="24" height="5" rx="2" fill="#c9a227"/><path d="M-4,-12 L-4,-82 L0,-92 L4,-82 L4,-12 Z" fill="#dfe6ee" stroke="#7a8794" stroke-width="1.5"/><path d="M0,-14 L0,-86" stroke="#fff" stroke-width="1.2" opacity=".8"/>`;
+      case "spear": return `<rect x="-2.5" y="-100" width="5" height="120" rx="2" fill="#8a5a2b"/><path d="M-7,-98 L0,-126 L7,-98 Z" fill="#cfd8e3" stroke="#6d7a88" stroke-width="1.5"/><path d="M-6,-96 h12" stroke="#c0392b" stroke-width="4"/>`;
+      case "axe": return `<rect x="-3" y="-84" width="6" height="96" rx="2" fill="#7a4b22"/><path d="M3,-82 C30,-92 34,-58 3,-56 Z" fill="#c4ccd6" stroke="#5f6b78" stroke-width="2"/><path d="M-3,-80 C-16,-76 -16,-62 -3,-60 Z" fill="#aab3bf"/>`;
+      case "magic": return `<rect x="-3" y="-8" width="6" height="16" rx="2" fill="#3b2a6b"/><rect x="-13" y="-12" width="26" height="5" rx="2" fill="#f2c230"/><path d="M-5,-12 L-5,-88 L0,-100 L5,-88 L5,-12 Z" fill="#8fe3ff" stroke="#3aa0d8" stroke-width="1.5"/><path d="M-5,-12 L-5,-88 L0,-100 L5,-88 L5,-12 Z" fill="#bff3ff" opacity=".6" class="glow"/><circle cx="8" cy="-60" r="2" fill="#fff"/><circle cx="-9" cy="-35" r="1.6" fill="#fff"/><circle cx="6" cy="-92" r="1.8" fill="#fff"/>`;
+      default: return `<rect x="-3" y="-8" width="6" height="16" rx="2" fill="#5a3a1c"/><rect x="-10" y="-11" width="20" height="4" rx="2" fill="#8a5a2b"/><path d="M-4,-11 L-4,-72 Q0,-82 4,-72 L4,-11 Z" fill="#c28a52" stroke="#8a5a2b" stroke-width="1.5"/>`;
+    }
+  }
+  function soldierSVG(col, p) {
+    const L = p.leader, cape = L === "captain" ? "#b3261e" : L === "general" ? "#6a3fa0" : L === "knight" ? "#1f7a4d" : null;
+    const plume = L === "knight" ? "#f2c230" : col.c, rk = Math.min(p.wins, 4);
+    return `<g class="sol">
+      <ellipse cx="0" cy="2" rx="44" ry="8" fill="#000" opacity=".22"/>
+      ${cape ? `<path d="M-14,-112 Q-40,-60 -30,-14 L16,-14 Q6,-70 10,-112 Z" fill="${cape}" stroke="#00000033" stroke-width="2"/>` : ""}
+      <g class="legs"><rect x="-17" y="-50" width="13" height="44" rx="5" fill="#3b3f4a"/><rect x="4" y="-50" width="13" height="44" rx="5" fill="#3b3f4a"/>
+        <rect x="-21" y="-10" width="19" height="11" rx="4" fill="#4a2f1b"/><rect x="2" y="-10" width="21" height="11" rx="4" fill="#4a2f1b"/></g>
+      <g transform="translate(-24,-82)"><g class="shield"><ellipse cx="0" cy="0" rx="20" ry="26" fill="${col.d}" stroke="#d9dde3" stroke-width="4"/><path d="M0,-16 L0,16 M-12,0 L12,0" stroke="#f2c230" stroke-width="4"/></g></g>
+      <path d="M-22,-112 Q0,-122 22,-112 L24,-48 Q0,-40 -24,-48 Z" fill="${col.c}" stroke="${col.d}" stroke-width="2"/>
+      <path d="M-16,-108 Q0,-116 16,-108 L15,-76 Q0,-68 -15,-76 Z" fill="#c9d2dc" stroke="#8793a1" stroke-width="2"/>
+      <path d="M-14,-100 Q0,-104 14,-100" stroke="#fff" stroke-width="2" opacity=".6" fill="none"/>
+      <rect x="-24" y="-56" width="48" height="8" rx="3" fill="#4a2f1b"/><rect x="-4" y="-57" width="8" height="10" rx="2" fill="#f2c230"/>
+      ${rk ? `<text x="0" y="-84" text-anchor="middle" font-size="11" fill="#f2c230" font-weight="700">${RANKS[rk][1] === "👑" ? "♛" : RANKS[rk][1]}</text>` : ""}
+      <circle cx="2" cy="-134" r="20" fill="#f1c7a1"/>
+      <circle cx="10" cy="-136" r="3" fill="#1d2433"/><path d="M6,-124 Q11,-121 15,-125" stroke="#7a3b2a" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <path d="M-19,-136 Q-18,-160 3,-160 Q24,-160 24,-138 L20,-138 L20,-130 L14,-130 L14,-142 L-12,-142 L-12,-126 L-19,-126 Z" fill="#aeb8c4" stroke="#6d7a88" stroke-width="2"/>
+      <path d="M2,-160 Q-14,-182 -30,-166 Q-14,-170 -4,-156 Z" fill="${plume}" stroke="#00000033" stroke-width="1.5"/>
+      ${L === "general" ? `<path d="M-10,-162 L-4,-174 L2,-164 L8,-176 L12,-160 Z" fill="#f2c230"/>` : ""}
+      <path d="M12,-104 Q26,-96 30,-80" stroke="${col.c}" stroke-width="12" stroke-linecap="round" fill="none"/>
+      <g transform="translate(31,-78)"><g class="weap" style="transform-origin:0px 0px">${weaponSVG(p.weapon)}</g></g>
+      <circle cx="31" cy="-78" r="7" fill="#f1c7a1"/>
+    </g>`;
+  }
+  function kingSVG() {
+    return `<g class="king" transform="translate(400,236)">
+      <rect x="-46" y="-96" width="92" height="104" rx="10" fill="#7a1f2b" stroke="#c9a227" stroke-width="5"/>
+      <path d="M-46,-96 L-52,-120 L-30,-104 L0,-128 L30,-104 L52,-120 L46,-96 Z" fill="#c9a227"/>
+      <path d="M-28,8 Q-30,-40 0,-50 Q30,-40 28,8 Z" fill="#6a3fa0" stroke="#3e2363" stroke-width="2"/>
+      <path d="M-28,8 Q-30,-40 0,-50 L0,8 Z" fill="#fff" opacity=".12"/>
+      <circle cx="0" cy="-64" r="16" fill="#f1c7a1"/><path d="M-14,-58 Q0,-34 14,-58 Q8,-50 0,-50 Q-8,-50 -14,-58 Z" fill="#e8e3da"/>
+      <circle cx="-6" cy="-67" r="2.2" fill="#1d2433"/><circle cx="6" cy="-67" r="2.2" fill="#1d2433"/>
+      <path d="M-16,-78 L-16,-96 L-8,-86 L0,-100 L8,-86 L16,-96 L16,-78 Z" fill="#f2c230" stroke="#b8860b" stroke-width="1.5"/><circle cx="0" cy="-88" r="2.6" fill="#d6452f"/>
+      <g class="scepter"><rect x="24" y="-60" width="4" height="56" rx="2" fill="#c9a227"/><circle cx="26" cy="-64" r="6" fill="#8fe3ff" stroke="#c9a227" stroke-width="2"/></g>
+    </g>`;
+  }
+  function arenaSVG(st) {
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 800 330"); svg.setAttribute("class", "arena"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Πεδίο μάχης μπροστά στο κάστρο");
+    svg.innerHTML = `<defs><linearGradient id="bsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cc3ea"/><stop offset="1" stop-color="#dff1fb"/></linearGradient>
+        <linearGradient id="bgr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8bc36a"/><stop offset="1" stop-color="#5c9a44"/></linearGradient></defs>
+      <rect width="800" height="330" fill="url(#bsky)"/>
+      <circle cx="700" cy="56" r="30" fill="#ffe17a" opacity=".9"/>
+      <g fill="#fff" opacity=".85"><ellipse cx="140" cy="60" rx="46" ry="14"/><ellipse cx="170" cy="50" rx="30" ry="14"/><ellipse cx="560" cy="80" rx="40" ry="12"/></g>
+      <g fill="#b9c2cf" stroke="#8a95a5" stroke-width="2">
+        <rect x="250" y="70" width="300" height="160"/><rect x="230" y="40" width="60" height="190"/><rect x="510" y="40" width="60" height="190"/><rect x="370" y="20" width="60" height="210"/>
+        ${[230, 245, 260, 275, 370, 385, 400, 415, 510, 525, 540, 555].map(x => `<rect x="${x}" y="${x >= 370 && x < 430 ? 8 : 28}" width="10" height="14"/>`).join("")}
+      </g>
+      <path d="M260 78 h280" stroke="#8a95a5" stroke-width="2"/><rect x="380" y="170" width="40" height="60" rx="20" fill="#5b4636"/>
+      <g class="flags"><path d="M260,40 v-30" stroke="#5b4636" stroke-width="3"/><path class="flag" d="M260,10 l26,8 l-26,8 Z" fill="${P_COLORS[0].c}"/>
+        <path d="M540,40 v-30" stroke="#5b4636" stroke-width="3"/><path class="flag" d="M540,10 l26,8 l-26,8 Z" fill="${P_COLORS[1].c}"/>
+        <path d="M400,20 v-18" stroke="#5b4636" stroke-width="3"/><path class="flag" d="M400,2 l22,7 l-22,7 Z" fill="#f2c230"/></g>
+      <rect x="0" y="228" width="800" height="102" fill="url(#bgr)"/>
+      <path d="M0,232 Q200,222 400,232 T800,232" stroke="#a9d98c" stroke-width="4" fill="none" opacity=".7"/>
+      ${kingSVG()}
+      <g transform="translate(220,300)"><g class="pl p0">${soldierSVG(P_COLORS[0], st.p[0])}</g></g>
+      <g transform="translate(580,300) scale(-1,1)"><g class="pl p1">${soldierSVG(P_COLORS[1], st.p[1])}</g></g>
+      <g class="fx"></g>`;
+    return svg;
+  }
+  function clang() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); tone(1250, 0, 0.12, 0.07, "square"); tone(830, 0.02, 0.2, 0.06, "triangle"); tone(1900, 0, 0.06, 0.03, "sawtooth"); } catch (e) { } }
+
+  async function battleScreen() {
+    setDir(null);
+    const st = await battleState();
+    let Q = duelQuestions(), qi = 0, over = false, busy = false;
+    const pl = st.p.map((p, i) => {
+      const Ld = LEADERS[p.leader], max = 60 + Ld.hp + Math.min(p.wins, 4) * 5;
+      return { p, i, hp: max, max, shield: Ld.shield, firstHit: true, locked: false };
+    });
+    const arena = arenaSVG(st);
+    const hpBars = pl.map(P => h("div", { class: "hp" }, h("i", { style: "width:100%" }), h("em", null, P.hp + " / " + P.max)));
+    const panels = pl.map((P, i) => {
+      const W = WEAPONS[P.p.weapon], Ld = LEADERS[P.p.leader], R = rankOf(P.p);
+      const btns = [0, 1, 2].map(k => h("button", { class: "opt bopt", "aria-label": "Παίκτης " + (i + 1) + " επιλογή " + (k + 1), onclick: () => answer(i, k) }));
+      return { el: h("div", { class: "bpanel p" + i, style: "--pc:" + P_COLORS[i].c + ";--pd:" + P_COLORS[i].d },
+        h("div", { class: "bhead" }, h("b", null, (i ? "🔴 " : "🔵 ") + P.p.name), h("span", { class: "rank" }, R[1] + " " + R[0])),
+        hpBars[i],
+        h("div", { class: "gear" }, h("span", { title: W.n }, W.em + " " + W.n), Ld.em ? h("span", { title: Ld.n }, Ld.em + " " + Ld.n) : null, P.shield ? h("span", { class: "sh" }, "🛡️×" + P.shield) : null),
+        h("div", { class: "bbtns" }, ...btns)), btns };
+    });
+    const qBox = h("div", { class: "bq" });
+    const status = h("div", { class: "bstatus", "aria-live": "polite" }, "⚔️ " + "Ποιο κλάσμα είναι χρωματισμένο;");
+    function setHP(i) {
+      const P = pl[i]; const pct = Math.max(0, P.hp) / P.max * 100;
+      hpBars[i].querySelector("i").style.width = pct + "%"; hpBars[i].querySelector("i").className = pct < 30 ? "low" : "";
+      hpBars[i].querySelector("em").textContent = Math.max(0, P.hp) + " / " + P.max;
+    }
+    function anim(sel, cls, ms) { const el = arena.querySelector(sel); if (!el) return; el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); setTimeout(() => el.classList.remove(cls), ms); }
+    function floatText(i, txt, color) {
+      const x = i ? 580 : 220, t = document.createElementNS(ns, "text");
+      t.setAttribute("x", x); t.setAttribute("y", 120); t.setAttribute("text-anchor", "middle"); t.setAttribute("class", "dmg"); t.setAttribute("fill", color || "#fff");
+      t.textContent = txt; arena.querySelector(".fx").append(t); setTimeout(() => t.remove(), 1100);
+    }
+    function showQ() {
+      if (qi >= Q.length) { Q = duelQuestions(); qi = 0; }
+      const q = Q[qi]; pl.forEach(P => P.locked = false); busy = false;
+      qBox.replaceChildren(shapeSVG(q.kind, q.a, q.b, 120));
+      panels.forEach((Pn, i) => Pn.btns.forEach((b, k) => {
+        b.className = "opt bopt"; b.disabled = !q.opts[k]; b.hidden = !q.opts[k];
+        if (q.opts[k]) b.replaceChildren(h("kbd", null, P_COLORS[i].keys[k]), fracEl(q.opts[k][0], q.opts[k][1]));
+      }));
+      panels.forEach(Pn => Pn.el.classList.remove("locked"));
+    }
+    function answer(i, k) {
+      if (over || busy || pl[i].locked) return;
+      const q = Q[qi], f = q.opts[k]; if (!f) return;
+      const ok = f[0] === q.a && f[1] === q.b, btn = panels[i].btns[k];
+      if (!ok) {
+        pl[i].locked = true; btn.classList.add("bad"); beep(false); panels[i].el.classList.add("locked");
+        anim(".pl.p" + i, "stumble", 600); floatText(i, "✖", "#ffd0d0");
+        if (pl[0].locked && pl[1].locked) { busy = true; status.textContent = "🤝 ✖ ✖ — " + q.a + "/" + q.b; later(() => { qi++; showQ(); }, 1300); }
+        return;
+      }
+      busy = true; btn.classList.add("ok");
+      const A = pl[i], D = pl[1 - i], W = WEAPONS[A.p.weapon], Ld = LEADERS[A.p.leader];
+      let dmg = W.dmg + Ld.dmg; if (W.first && A.firstHit) dmg *= 2; A.firstHit = false;
+      anim(".pl.p" + i, "atk", 700); clang();
+      setTimeout(() => {
+        if (D.shield > 0) { D.shield--; anim(".pl.p" + (1 - i), "block", 600); floatText(1 - i, "🛡️ 0", "#cfe9ff"); dmg = 0;
+          const sh = panels[1 - i].el.querySelector(".sh"); if (sh) sh.textContent = "🛡️×" + D.shield; }
+        else { D.hp -= dmg; anim(".pl.p" + (1 - i), "hit", 600); floatText(1 - i, "-" + dmg, "#fff"); setHP(1 - i); }
+        status.textContent = (i ? "🔴 " : "🔵 ") + A.p.name + " ✔ " + q.a + "/" + q.b + (dmg ? "  ⚔️ -" + dmg : "  🛡️");
+        if (D.hp <= 0) { over = true; arena.querySelector(".pl.p" + (1 - i)).classList.add("ko"); arena.querySelector(".king").classList.add("cheer"); beep(true, true);
+          later(() => battleWin(st, i), 1600); }
+        else later(() => { qi++; showQ(); }, 1100);
+      }, 330);
+    }
+    const tokKeys = SCREEN + 1;
+    const onKey = e => {
+      if (SCREEN !== tokKeys) return window.removeEventListener("keydown", onKey);
+      const key = e.key.toLowerCase();
+      for (let i = 0; i < 2; i++) { let k = BKEYS[i].indexOf(key); if (k < 0) k = BKEYS_ALT[i].indexOf(key); if (k >= 0) { e.preventDefault(); answer(i, k); return; } }
+    };
+    window.addEventListener("keydown", onKey);
+    screen(h("div", { class: "battle" },
+      h("div", { class: "btop" }, h("button", { class: "icon-btn", "aria-label": "Πίσω", onclick: duelMenu }, "⬅️"), h("b", null, "🏰 Μάχη του Βασιλείου"), h("span", { class: "muted keyhint" }, "🔵 A S D · J K L 🔴")),
+      h("div", { class: "arena-wrap" }, arena),
+      status,
+      h("div", { class: "bgrid" }, panels[0].el, qBox, panels[1].el)));
+    showQ();
+    sayList([[C.ui.el.duelQ, "el"]]);
+  }
+
+  // 👑 Ο Βασιλιάς ανταμείβει: ο νικητής ανοίγει το μπαούλο και διαλέγει, ο άλλος παίρνει ένα από τα υπόλοιπα
+  async function battleWin(st, w) {
+    const W = st.p[w], Lz = st.p[1 - w];
+    const oldRank = rankOf(W)[0]; W.wins++; const newRank = rankOf(W)[0];
+    const pool = [];
+    for (const [k, x] of Object.entries(WEAPONS)) if (x.tier > WEAPONS[W.weapon].tier) pool.push({ t: "weapon", k, ...x, d: WDESC(x) });
+    for (const [k, x] of Object.entries(LEADERS)) if (k !== "none" && k !== W.leader) pool.push({ t: "leader", k, ...x });
+    for (const [k, x] of Object.entries(WEAPONS)) if (pool.length < 3 && k !== W.weapon && !pool.find(y => y.k === k)) pool.push({ t: "weapon", k, ...x, d: WDESC(x) });
+    const cards = shuffle(pool, Date.now() % 1000).slice(0, 3);
+    await DB.set("battle", st);
+    markDay();
+    const chest = h("div", { class: "chest", "aria-hidden": "true" },
+      h("div", { class: "lid" }), h("div", { class: "box" }, h("span", null, "🔒")));
+    const result = h("div", { class: "bresult", hidden: true });
+    const grid = h("div", { class: "cards" }, ...cards.map((c, idx) => h("button", { class: "rcard " + c.t, style: "animation-delay:" + (0.9 + idx * 0.15) + "s", "aria-label": c.n + ": " + (c.d || ""), onclick: () => pick(idx) },
+      h("span", { class: "rem" }, c.em || "⚔️"), h("b", null, c.n), h("small", null, c.d || ""), h("i", null, c.t === "weapon" ? "Όπλο" : "Αρχηγός"))));
+    async function pick(idx) {
+      if (grid.dataset.done) return; grid.dataset.done = "1";
+      const c = cards[idx]; if (c.t === "weapon") W.weapon = c.k; else W.leader = c.k;
+      const rest = cards.filter((_, j) => j !== idx); const g = rest[Math.floor(Math.random() * rest.length)];
+      let lzTxt = "";
+      if (g) { if (g.t === "weapon") { if (WEAPONS[g.k].tier >= WEAPONS[Lz.weapon].tier) Lz.weapon = g.k; } else Lz.leader = g.k; lzTxt = (g.em || "") + " " + g.n; }
+      [...grid.children].forEach((b, j) => { b.disabled = true; b.classList.add(j === idx ? "chosen" : (g && cards[j] === g ? "given" : "faded")); });
+      await DB.set("battle", st); beep(true, true); confetti(50);
+      result.hidden = false;
+      result.replaceChildren(
+        h("p", null, (w ? "🔴 " : "🔵 ") + W.name + " → ", h("b", null, (c.em || "") + " " + c.n)),
+        g ? h("p", null, (w ? "🔵 " : "🔴 ") + Lz.name + " → ", h("b", null, lzTxt)) : null,
+        h("div", { class: "row", style: "justify-content:center;margin-top:10px" },
+          h("button", { class: "big", style: "min-width:150px", "aria-label": "Νέα μάχη", onclick: battleScreen }, "⚔️ Νέα μάχη"),
+          h("button", { class: "big", style: "min-width:120px", "aria-label": "Μενού", onclick: menuScreen }, "🏠")));
+    }
+    setDir(null);
+    screen(topBar(duelMenu, h("div", { class: "row" }, h("span", { class: "emoji" }, "👑"))),
+      h("div", { class: "card center throne" },
+        h("div", { class: "kingtalk" }, (() => { const s = document.createElementNS(ns, "svg"); s.setAttribute("viewBox", "330 100 140 150"); s.setAttribute("width", "110"); s.innerHTML = kingSVG(); s.querySelector(".king").classList.add("cheer"); return s; })(),
+          h("div", { class: "bubble" }, h("p", null, "🏆 " + (w ? "🔴 " : "🔵 ") + W.name + "!"), h("p", { class: "sub" }, oldRank !== newRank ? "👑 Σε προάγω σε " + rankOf(W)[2] + "! " + rankOf(W)[1] : "👑 Μπράβο, γενναίε " + newRank + "!"))),
+        chest,
+        h("p", { class: "muted", style: "margin:6px 0" }, "Διάλεξε δώρο από το μπαούλο του Βασιλιά 👇"),
+        grid, result,
+        h("button", { class: "small-btn", style: "margin-top:14px", "aria-label": "Από την αρχή", onclick: async () => { if (confirm("Μηδενισμός όπλων και βαθμών;")) { await DB.set("battle", null); battleScreen(); } } }, "🔄 Από την αρχή")));
+    sayList([[C.ui.el.win, "el"]]);
   }
 
   // Όλες οι φράσεις που μπορεί να πει η εφαρμογή (για τα ενσωματωμένα ηχητικά)
@@ -1605,14 +1828,14 @@
   }
   async function teacherScreen() {
     setDir(null);
-    const profiles = (await allProfiles()).filter(p => p.diag);
+    const profiles = (await allProfiles()).sort((x, y) => (y.updated || 0) - (x.updated || 0));
     const lv = v => h("span", { class: "lvl l" + (v ?? 0) }, String(v ?? "–"));
     const table = h("table", null,
       h("thead", null, h("tr", null, h("th", null, "Εικονίδιο"), ...SKILLS.map(s => h("th", null, s.el)), h("th", null, "Στάδιο"), h("th", null, "Σωστές"), h("th", null, ""))),
       h("tbody", null, ...profiles.map(p => h("tr", null,
         h("td", { style: "font-size:26px" }, p.icon, " ", h("span", { class: "muted" }, C.languages[p.lang].name)),
-        ...SKILLS.map(s => h("td", null, lv(p.diag[s.id]))),
-        h("td", null, stageSelect(p)),
+        ...(p.diag ? SKILLS.map(s => h("td", null, lv(p.diag[s.id]))) : [h("td", { colspan: SKILLS.length, class: "muted" }, "🧩 Το διαγνωστικό δεν ολοκληρώθηκε ακόμα")]),
+        h("td", null, p.diag ? stageSelect(p) : "–"),
         h("td", null, p.path.answered ? Math.round(100 * p.path.correct / p.path.answered) + "%" : "–"),
         h("td", null, h("button", { class: "small-btn", "aria-label": "Διαγραφή " + p.icon, onclick: async () => {
           if (!confirm("Διαγραφή του προφίλ " + p.icon + ";")) return;
@@ -1622,7 +1845,7 @@
     // Πρόταση ομάδων για κοινές δραστηριότητες (σταθερός κανόνας: επίπεδο κλασμάτων)
     const groups = { "Ομάδα Α · κλάσματα 0–1": [], "Ομάδα Β · κλάσματα 2": [], "Ομάδα Γ · κλάσματα 3": [] };
     const gk = Object.keys(groups);
-    for (const p of profiles) { const f = p.diag.fr ?? 0; groups[gk[f <= 1 ? 0 : f === 2 ? 1 : 2]].push(p.icon); }
+    for (const p of profiles.filter(x => x.diag)) { const f = p.diag.fr ?? 0; groups[gk[f <= 1 ? 0 : f === 2 ? 1 : 2]].push(p.icon); }
 
     const lvlSel = h("select", { "aria-label": "Επίπεδο φύλλου", style: "min-height:48px;font:inherit;border-radius:12px;padding:0 8px" },
       h("option", { value: "1" }, "Επίπεδο 1 (μισά, τέταρτα)"), h("option", { value: "2" }, "Επίπεδο 2 (τρίτα, τέταρτα)"), h("option", { value: "3" }, "Επίπεδο 3 (όγδοα, έκτα)"));
